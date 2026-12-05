@@ -8,6 +8,8 @@ import { reportHtml } from "./report.js";
 
 import * as RDT from "./rdt.js";
 import * as SU from "./support.js";
+import * as TH from "./theme.js";
+import { drawPreview } from "./themeview.js";
 
 const getJson = async (u, dflt) => { const r = await fetch(u); return r.ok ? r.json() : dflt; };
 ST.setDialogs(await getJson("schema/rdt_dialogs.json", { tables: {} }));     // dialogs kept only in the .rdt
@@ -30,7 +32,7 @@ const el = (tag, attrs = {}, ...kids) => {
   for (const k of kids.flat()) e.append(k);
   return e;
 };
-const MODE_LABEL = { FM: "FM", DMR: "DMR", P25: "P25 Ph1", P25P2: "P25 Ph2", NXDN: "NXDN", DSTAR: "D-STAR", YSF: "YSF" };
+const MODE_LABEL = { FM: "FM", DMR: "DMR", P25: "P25 Ph1", P25P2: "P25 Ph2", NXDN: "NXDN", DSTAR: "D-STAR", YSF: "YSF", M17: "M17" };
 const mhz = (hz) => (hz ? (hz / 1e6).toFixed(5) : "0");
 const parseMhz = (s) => { s = String(s).trim(); if (!s || s === "0") return 0; const v = Number(s); if (Number.isNaN(v)) throw new Error(`'${s}' is not a frequency`); return Math.round(v * 1e6); };
 const int = (s, base = 10, what = "number") => {
@@ -62,7 +64,7 @@ function download(name, data, type) {
 }
 
 // ------------------------------------------------------------ navigation (stock CPS tree + cfw sections)
-const PAGES = ["channels", "zones", "scanlists", "contacts", "tglists", "trunksys", "settings", "keys", "dstar", "digi", "stock", "info", "log"];
+const PAGES = ["channels", "zones", "scanlists", "contacts", "tglists", "trunksys", "settings", "keys", "dstar", "digi", "theme", "stock", "info", "log"];
 const CFW_NODE = { Channel: "channels", DMRZone: "zones", ScanList: "scanlists", DMRTalkGroups: "contacts",
   DMRReceiveGroupCallList: "tglists", "@masterid": "settings" };
 let curNav = null;
@@ -96,7 +98,8 @@ function buildNav() {
   });
   const cf = el("details", { open: true }, el("summary", {}, "cfw Digital Modes"));
   for (const [label, page] of [["Radio Settings (cfw)", "settings"], ["Trunk Systems: P25 / DMR T3 / NXDN", "trunksys"],
-    ["Encryption Keys", "keys"], ["D-STAR Repeaters / Routing", "dstar"], ["D-STAR / YSF / Registration", "digi"]]) cf.append(navButton(label, page));
+    ["Encryption Keys", "keys"], ["D-STAR Repeaters / Routing", "dstar"], ["D-STAR / YSF / M17 / Registration", "digi"],
+    ["Colour Theme", "theme"]]) cf.append(navButton(label, page));
   nav.append(cf, navButton("Log", "log"));
   curNav = nav.querySelector('button[data-page="channels"]'); curNav.classList.add("on");
 }
@@ -111,6 +114,7 @@ function detail(c) {
     case "NXDN": return `RAN${c.ran} G${c.tg}`;
     case "DSTAR": return `UR ${c.ur}`;
     case "YSF": return `DG-ID ${c.dgid}`;
+    case "M17": return `${c.m17_dst || "ALL"} CAN${c.m17_can >= 16 ? "*" : c.m17_can}`;
   }
   return "";
 }
@@ -154,6 +158,7 @@ const FIELDS = {
   DSTAR: [["ur", "UR", "call"], ["rpt1", "RPT1", "call"], ["rpt2", "RPT2", "call"], ["dstar_rpt", "Repeater list #", "ref"], voc("DSTAR")],
   YSF: [["dgid", "RX DG-ID (0 = all)", "int"], ["dgid_tx", "TX DG-ID (empty = RX)", "optint"], ["ysf_mode", "Mode", "sel", C.YSF_MODES],
     ["wiresx", "Wires-X", "check"], voc("YSF")],
+  M17: [["m17_dst", "Destination (empty = ALL)", "m17call"], ["m17_can", "CAN (16 = any)", "int"], voc("M17")],
 };
 FIELDS.P25P2 = [FIELDS.P25[0], ["slot", "Time slot", "sel", ["1", "2"]], ...FIELDS.P25.slice(1, 7), voc("P25P2"), FIELDS.P25[8]];
 
@@ -175,6 +180,7 @@ function readInput(form, name, kind) {
     case "mhz": return parseMhz(s);
     case "tone": return s.trim() || null;
     case "call": return s.toUpperCase().slice(0, 8);
+    case "m17call": return s.toUpperCase().slice(0, 9);
     default: return s;
   }
 }
@@ -342,9 +348,10 @@ const contactsRender = tableEditor("contacts", ["#", "Name", "ID", "Kind", "Mode
 
 const trunkRender = tableEditor("trunksys", ["#", "Name", "Type", "NAC/CC", "WACN", "SysID", "Control channels MHz"],
   [["name", "Name", "text"], ["type", "Type", "sel", Object.keys(C.TRUNK_TYPES)], ["nac_cc", "NAC / CC (hex)", "text"],
-    ["wacn", "WACN (hex)", "text"], ["sysid", "System ID (hex)", "text"], ["ccs", "Control channels (MHz)", "text"],
-    ["tglist", "TG priority list #", "text"], ["step", "T3 channel step Hz", "text"], ["base", "T3 LPCN1 MHz (0 = CC)", "text"],
-    ["rfss", "RFSS / area", "text"], ["site", "Site", "text"], ["registration", "Register (needs TX)", "check"], ["phase2", "P25 Phase 2 TDMA", "check"],
+    ["wacn", "WACN (hex)", "text"], ["sysid", "System ID (hex)", "text"], ["ccs", "Control channels (MHz; NXDN Type-D: repeaters 1..n)", "text"],
+    ["tglist", "TG priority list #", "text"], ["step", "T3 / NXDN channel step Hz", "text"], ["base", "T3 LPCN1 / NXDN channel 1 MHz (0 = CC)", "text"],
+    ["rfss", "RFSS / NXDN Type-D Home Repeater", "text"], ["site", "Site / NXDN Type-D site code (0 = any)", "text"],
+    ["registration", "Register (transmits)", "check"], ["phase2", "P25 Phase 2 TDMA", "check"],
     ["bandplan", "Band plan iden:MHz:spacing:offset:bw:slots;...", "text"]],
   (t) => ({ name: t.name, type: t.type, nac_cc: hex(t.nac_cc), wacn: hex(t.wacn), sysid: hex(t.sysid),
     ccs: t.control_channels.map(mhz).join(" "), tglist: showRef(t.tglist), step: t.chan_step_hz, base: mhz(t.base_hz),
@@ -390,18 +397,29 @@ const DIGI = [["dstar_dprs", "D-STAR: send GPS as D-PRS", "check"], ["dstar_gps_
   ["ysf_mode", "YSF default mode", "sel", C.YSF_MODES], ["ysf_wiresx_room", "Wires-X room", "int"], ["ysf_wiresx_auto", "Wires-X auto connect", "check"],
   ["dmr_t3_register", "DMR Tier III registration (needs TX)", "check"], ["p25_register", "P25 registration (needs TX)", "check"],
   ["nxdn_register", "NXDN registration (needs TX)", "check"]];
+// M17 settings (codeplug section 18); form names m17_<field>. TX voice rate (Codec 2 3200 / 1600) is per channel (Vocoder).
+const M17F = [["src", "M17 source callsign (empty = radio callsign; suffix ok: N0CALL/P)", "m17call"],
+  ["meta", "M17 META on TX", "sel", C.M17_META], ["text", "M17 META text (up to 52 characters)", "text"],
+  ["station", "M17 GNSS station type", "sel", Object.keys(C.M17_STATIONS)],
+  ["rx_hide_text", "M17: do not show received META text", "check"], ["rx_any_can", "M17: receive any CAN (channel CAN for TX only)", "check"]];
 function renderDigi() {
-  const g = Object.assign(C.digiDefaults(), st.cp.digi || {}), f = $("#digiForm");
+  const g = Object.assign(C.digiDefaults(), st.cp.digi || {}), m = Object.assign(C.m17Defaults(), st.cp.m17 || {}), f = $("#digiForm");
   f.replaceChildren(el("p", { className: "muted" }, "Digital-mode settings (cfw). D-STAR MY / UR / RPT, slow-data message, P25 / NXDN unit IDs: Radio Settings."),
     ...DIGI.map(([k, label, kind, ch]) => el("label", { className: "row" }, el("span", {}, label), input(k, kind || "text", g[k], ch))),
+    el("p", { className: "muted" }, "M17: META GNSS sends the GPS position while the GPS has a fix. Encryption is not offered (not allowed on amateur bands)."),
+    ...M17F.map(([k, label, kind, ch]) => el("label", { className: "row" }, el("span", {}, label), input("m17_" + k, kind, m[k], ch))),
     el("div", {}, el("button", { type: "submit", className: "primary" }, "Apply"), el("span", { className: "msg", id: "digiMsg" })));
 }
 $("#digiForm").addEventListener("submit", (e) => {
   e.preventDefault();
-  const f = $("#digiForm"), g = Object.assign(C.digiDefaults(), st.cp.digi || {});
+  const f = $("#digiForm"), g = Object.assign(C.digiDefaults(), st.cp.digi || {}), m = Object.assign(C.m17Defaults(), st.cp.m17 || {});
   try {
     for (const [k, , kind] of DIGI) g[k] = kind === "sel" ? f.elements[k].value : readInput(f, k, kind || "text");
-    st.cp.digi = g; setDirty(); $("#digiMsg").textContent = "";
+    for (const [k, , kind] of M17F) m[k] = kind === "sel" ? f.elements["m17_" + k].value : readInput(f, "m17_" + k, kind);
+    m.src = m.src.trim(); m.text = m.text.slice(0, 52);
+    st.cp.digi = g;
+    if (C.m17IsDefault(m)) delete st.cp.m17; else st.cp.m17 = m;
+    setDirty(); $("#digiMsg").textContent = "";
   } catch (err) { $("#digiMsg").textContent = ` invalid value: ${err.message}`; }
 });
 
@@ -548,8 +566,59 @@ $("#setForm").addEventListener("submit", (e) => {
   } catch (err) { $("#setMsg").textContent = ` invalid value: ${err.message}`; }
 });
 
+// ------------------------------------------------------------ colour theme (codeplug section 17; generator in theme.js)
+const PRESET_LABEL = { custom: "Custom (these colours)", default: "Default (cfw colours)", dark: "Dark", light: "Light", contrast: "High contrast" };
+const ROLE_GROUP = (n) => (TH.SEMANTIC.includes(n) ? " (hue-locked)" : "");
+let thView = null;           // model shown in the preview (null = the codeplug's)
+function themeColorsShown(t) { return t.select === "custom" ? C.themeColors(t) : { colors: TH.presetColors(t.select), warnings: [] }; }
+function renderTheme() {
+  const root = $("#t-theme"), t0 = st.cp.theme ? C.normalizeTheme(st.cp.theme) : null;
+  const t = t0 || { base: "#1E50C8", light: false, select: "custom", overrides: {} };
+  const set = (patch) => { st.cp.theme = C.normalizeTheme(Object.assign({}, t, patch)); setDirty(); renderTheme(); };
+  const on = el("input", { type: "checkbox", checked: !!t0, id: "thOn",
+    on: { change: (e) => { st.cp.theme = e.target.checked ? C.normalizeTheme(t) : null; setDirty(); renderTheme(); } } });
+  const head = el("div", { className: "tools" }, el("label", {}, on, " store a theme in the codeplug"),
+    el("span", { className: "muted" }, "(off: no theme record; the radio keeps its own choice, Settings > Theme)"));
+  if (!t0) { root.replaceChildren(head, el("p", { className: "muted" }, "Without a theme record the radio shows the default cfw colours (or the preset picked in its menu).")); return; }
+  const { colors, warnings } = C.themeColors(t), shown = themeColorsShown(t);
+  const model = thView || C.modelOf(st.cp);
+  const ctl = el("div", { className: "tools" },
+    el("label", {}, "base colour ", el("input", { type: "color", value: t.base.toLowerCase(), id: "thBase", on: { change: (e) => set({ base: e.target.value }) } })),
+    el("label", {}, el("input", { type: "radio", name: "thMode", checked: !t.light, on: { change: () => set({ light: false }) } }), " dark"),
+    el("label", {}, el("input", { type: "radio", name: "thMode", checked: t.light, on: { change: () => set({ light: true }) } }), " light"),
+    el("label", {}, "radio uses ", el("select", { id: "thSelect", on: { change: (e) => set({ select: e.target.value }) } },
+      ...TH.PRESETS.map((p) => el("option", { value: p, selected: p === t.select }, PRESET_LABEL[p])))),
+    el("button", { type: "button", on: { click: () => set({ overrides: {} }) }, disabled: !Object.keys(t.overrides).length }, "clear manual colours"),
+    el("label", {}, "preview ", el("select", { on: { change: (e) => { thView = e.target.value; renderTheme(); } } },
+      ...Object.keys(C.MODELS).map((m) => el("option", { value: m, selected: m === model }, m)))));
+  const pv = el("div", { className: "thprev" });
+  for (const which of ["main", "menu", "tx"]) {
+    const cv = el("canvas", { className: "lcd", title: `${model} ${which}`, dataset: { which } });
+    drawPreview(cv, shown.colors, model, which, 2);
+    pv.append(cv);
+  }
+  const note = t.select === "custom" ? "" : `Preview shows the radio's built-in "${PRESET_LABEL[t.select]}" preset; the custom colours below are stored too (Settings > Theme > Custom).`;
+  const rows = TH.NAMES.map((n, i) => {
+    const c = colors[i], shownHex = TH.hexrgb(TH.x565(c)), manual = n in t.overrides;
+    return el("tr", {}, el("td", {}, n + ROLE_GROUP(n)), el("td", { className: "muted" }, TH.ROLES[i][2]),
+      el("td", {}, el("span", { className: "sw", style: `background:${shownHex}` }), " ", shownHex),
+      el("td", { className: "muted" }, c.toString(16).toUpperCase().padStart(4, "0")),
+      el("td", {}, el("input", { type: "color", value: shownHex.toLowerCase(), title: "manual colour",
+        on: { change: (e) => set({ overrides: Object.assign({}, t.overrides, { [n]: e.target.value }) }) } }),
+      manual ? el("button", { type: "button", title: "back to the generated colour",
+        on: { click: () => { const o = Object.assign({}, t.overrides); delete o[n]; set({ overrides: o }); } } }, "auto") : ""));
+  });
+  const warn = warnings.length ? el("ul", { className: "warn", id: "thWarn" }, ...warnings.map((w) => el("li", {}, w)))
+    : el("p", { className: "muted", id: "thWarn" }, `all text / background pairs >= ${TH.MIN_CONTRAST}:1 (WCAG)`);
+  root.replaceChildren(head, ctl, note ? el("p", { className: "note" }, note) : "", pv,
+    el("h4", {}, "Contrast"), warn,
+    el("h4", {}, "Colours (as the panel shows them after RGB565)"),
+    el("div", { className: "tablewrap" }, el("table", { id: "thTable" }, el("thead", {}, el("tr", {}, ...["role", "used for", "panel colour", "RGB565", "manual"].map((h) => el("th", {}, h)))),
+      el("tbody", {}, ...rows))));
+}
+
 const RENDER = { channels: renderChannels, zones: zonesRender, scanlists: scanRender, contacts: contactsRender, tglists: tglRender,
-  trunksys: trunkRender, settings: renderSettings, keys: keysRender, dstar: dstarRender, digi: renderDigi, stock: renderStock, info: renderInfo };
+  trunksys: trunkRender, settings: renderSettings, keys: keysRender, dstar: dstarRender, digi: renderDigi, theme: renderTheme, stock: renderStock, info: renderInfo };
 function renderAll() {
   st.sel = null;
   ST.use(C.modelOf(st.cp));

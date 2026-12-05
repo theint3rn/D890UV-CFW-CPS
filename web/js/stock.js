@@ -421,6 +421,11 @@ function journalEdit(cp, tid, col, rowi, v) {
     cp.settings.sms_msms = n === 1;
   } else if (tid === 0xe0 && col === 10) {  // cfw: battery in the status bar (1 = percent)
     cp.settings.batt_percent = n === 1;
+  } else if (tid === 0xe0 && col === 11) {  // cfw: colour theme picked in the radio (theme.js PRESETS index)
+    if (n < C.THEME_PRESETS.length && (cp.theme || C.THEME_PRESETS[n] !== "default")) {
+      cp.theme = cp.theme || C.normalizeTheme({});
+      cp.theme.select = C.THEME_PRESETS[n];
+    }
   } else if (tid === 0xe0 && col < 6 && n < C.KEY_FUNCS.length) {
     const keys = [...(cp.settings.keys || []), ...Array(6).fill("none")].slice(0, 6);
     keys[col] = C.KEY_FUNCS[n];

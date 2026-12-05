@@ -615,6 +615,11 @@ def _journal_edit(cp, tid, col, row, v):
         cp.settings.sms_msms = n == 1
     elif tid == JT_SETTINGS and col == 10:   # cfw: battery in the status bar (1 = percent)
         cp.settings.batt_percent = n == 1
+    elif tid == JT_SETTINGS and col == 11:   # cfw: colour theme picked in the radio (cps/theme.py PRESETS index)
+        from . import theme as TH
+        if 0 <= n < len(TH.PRESETS) and (cp.theme is not None or TH.PRESETS[n] != "default"):
+            cp.theme = cp.theme or C.Theme()
+            cp.theme.select = TH.PRESETS[n]
     elif tid == JT_SETTINGS and col < 6 and 0 <= n < len(C.KEY_FUNCS):
         keys = (list(cp.settings.keys) + ["none"] * 6)[:6]
         keys[col] = C.KEY_FUNCS[n]

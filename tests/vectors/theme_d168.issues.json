@@ -1,0 +1,12 @@
+[
+ {
+  "level": "warn",
+  "where": "settings",
+  "msg": "DMR ID is 0 (firmware keeps its default)"
+ },
+ {
+  "level": "warn",
+  "where": "theme",
+  "msg": "accent on bg 3.85:1 -> fixed 5.03:1"
+ }
+]

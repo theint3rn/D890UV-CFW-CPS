@@ -9,7 +9,8 @@ import io
 from . import codeplug as C
 
 CFW_COLUMNS = ["name", "rx_mhz", "tx_mhz", "mode", "bw", "power", "rx_tone", "tx_tone", "cc", "slot", "tg", "contact",
-               "nac", "wacn", "sysid", "ran", "dgid", "ur", "rpt1", "rpt2", "trunk", "scanlist", "zone"]
+               "nac", "wacn", "sysid", "ran", "dgid", "ur", "rpt1", "rpt2", "trunk", "scanlist", "zone", "m17_can", "m17_dst",
+               "m17_voice"]   # m17_voice: Codec 2 rate 3200 / 1600 ("" = auto = 3200)
 
 
 class CsvError(ValueError):
@@ -95,6 +96,11 @@ def read_cfw(text, cp=None):
             c.sysid = _int(r.get("sysid"), 0)
             c.ran = _int(r.get("ran"), 0)
             c.dgid = _int(r.get("dgid"), 0)
+            c.m17_can = _int(r.get("m17_can"), 0)
+            c.m17_dst = (r.get("m17_dst") or "").strip().upper()[:9]
+            mv = (r.get("m17_voice") or "").strip()
+            if c.mode == "M17" and mv in ("3200", "1600"):
+                c.vocoder = "Codec 2 " + mv
             c.ur, c.rpt1, c.rpt2 = [(r.get(k) or "").strip().upper()[:8] for k in ("ur", "rpt1", "rpt2")]
             c.trunk = (r.get("trunk") or "").strip().lower() in ("1", "y", "yes", "true")
             sl = (r.get("scanlist") or "").strip()
@@ -150,5 +156,7 @@ def export_csv(cp):
                     c.ran if c.mode == "NXDN" else "", c.dgid if c.mode == "YSF" else "",
                     c.ur if c.mode == "DSTAR" else "", c.rpt1 if c.mode == "DSTAR" else "",
                     c.rpt2 if c.mode == "DSTAR" else "", "1" if c.trunk else "",
-                    c.scanlist + 1 if c.scanlist is not None else "", "|".join(inzone.get(i, []))])
+                    c.scanlist + 1 if c.scanlist is not None else "", "|".join(inzone.get(i, [])),
+                    c.m17_can if c.mode == "M17" else "", c.m17_dst if c.mode == "M17" else "",
+                    c.vocoder[8:] if c.mode == "M17" and c.vocoder.startswith("Codec 2 ") else ""])
     return out.getvalue()

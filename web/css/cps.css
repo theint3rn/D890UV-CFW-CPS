@@ -52,6 +52,9 @@ pre { margin: 0; font: 12px/1.4 ui-monospace, monospace; white-space: pre-wrap; 
 dialog { width: min(900px, 95vw); border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--fg); }
 dialog pre { max-height: 55vh; overflow: auto; border: 1px solid var(--line); padding: 6px; }
 .right { text-align: right; }
+.thprev { display: flex; flex-wrap: wrap; gap: 12px; margin: 8px 0; }
+.thprev canvas.lcd { image-rendering: pixelated; border: 1px solid var(--line); }
+.sw { display: inline-block; width: 14px; height: 14px; border: 1px solid var(--line); vertical-align: middle; }
 progress { width: 140px; }
 @media (max-width: 760px) { .split { flex-direction: column; } .editor { width: auto; border-left: 0; padding: 0; } .lists { flex-direction: column; }
   .body { flex-direction: column; } #nav { width: auto; max-height: 30vh; border-right: 0; border-bottom: 1px solid var(--line); } }

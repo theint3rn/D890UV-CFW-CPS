@@ -73,5 +73,15 @@
   "level": "error",
   "where": "trunk 1 Metro P25",
   "msg": "no control channel"
+ },
+ {
+  "level": "error",
+  "where": "trunk 3 bad D",
+  "msg": "Type-D: Home Repeater (RFSS field) must be 1..number of repeaters"
+ },
+ {
+  "level": "error",
+  "where": "trunk 3 bad D",
+  "msg": "Type-D: site code 0..250"
  }
 ]

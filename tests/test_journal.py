@@ -147,3 +147,18 @@ def test_cfw_flags_from_journal():
         assert cp3.settings.encryption and cp3.settings.sms_msms and cp3.settings.batt_percent
         flags = struct.unpack_from("<H", C.encode(cp2), section(C.encode(cp2), C.SEC_SETTINGS)[0] + 18)[0]
         assert flags & 0x70 == 0x70
+
+
+def test_theme_select_from_journal():
+    """Settings > Theme on the radio (0xE0 col 11 = cps/theme.py PRESETS index) reads back into theme.select and stays after
+    the next CPS write; without a theme record a preset other than Default makes one (default base colour)"""
+    for model in ("D890UV", "D168UV"):
+        cp = synth(model)
+        cp.theme = C.Theme("#C02060", True, "custom", {"bg": "#FFFFFF"})
+        new = firmware_journal(C.encode(cp, for_radio=True), [(0xE0, 11, 0, "2")])
+        cp2 = C.decode(new)
+        assert cp2.theme.select == "dark" and cp2.theme.base == "#C02060" and cp2.theme.overrides == {"bg": "#FFFFFF"}
+        assert C.decode(C.encode(cp2, for_radio=True)).theme.select == "dark"
+        cp.theme = None
+        assert C.decode(firmware_journal(C.encode(cp, for_radio=True), [(0xE0, 11, 0, "1")])).theme is None
+        assert C.decode(firmware_journal(C.encode(cp, for_radio=True), [(0xE0, 11, 0, "4")])).theme.select == "contrast"

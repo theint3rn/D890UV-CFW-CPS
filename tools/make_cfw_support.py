@@ -23,7 +23,8 @@ HEAD = {
     "about": "Which stock CPS data the cfw firmware uses, per radio model. sections: stock CPS tree node (schema/stock_*.json "
              "tree target) -> {label, model: state}. keys: table -> column -> {model: state}; Channel lists every stock "
              "channel column cfw does not model itself, other tables only columns that differ from their section. "
-             "Missing = stored; a column missing from keys has its section's state. Edit states by hand or with "
+             "Missing = stored; a column missing from keys has its section's state. cfw: cfw-only codeplug sections "
+             "(no stock CPS page) -> {label, section id, model: state}. Edit states by hand or with "
              "tools/make_cfw_support.py --set, then run it (copies to web/schema) and make vectors.",
     "states": {"used": "the cfw firmware uses it", "stored": "kept in the cfw codeplug, the firmware ignores it "
                "(GUI: 'not used by cfw yet' note, *)", "n/a": "this radio / its stock CPS has no such feature (hidden)"},
@@ -72,13 +73,21 @@ def build(old):
                 if m not in f:
                     d["keys"].setdefault(t, {}).setdefault(f["name"], {})[m] = "n/a"
     ST.use(ST.DEFAULT_MODEL)
+    d["cfw"] = {**CFW_ONLY, **(old.get("cfw") or {})}    # cfw-only codeplug sections (no stock CPS page); new ones added
     return d
+
+
+# cfw codeplug sections that have no stock CPS counterpart (web CPS page "Colour Theme", cfw_cps/docs/CODEPLUG.md)
+CFW_ONLY = {"theme": {"label": "Colour Theme", "section": 17, "D890UV": "used", "D168UV": "used"},
+            "m17": {"label": "M17 Settings", "section": 18, "D890UV": "used", "D168UV": "used"}}
 
 
 def check(d):
     bad = []
     for n, e in d["sections"].items():
         bad += ["%s %s=%r" % (n, m, e.get(m)) for m in d["models"] if e.get(m) not in SU.STATES]
+    for n, e in d.get("cfw", {}).items():
+        bad += ["cfw %s %s=%r" % (n, m, e.get(m)) for m in d["models"] if e.get(m) not in SU.STATES]
     for t, cols in d["keys"].items():
         for c, e in cols.items():
             bad += ["%s:%s %s=%r" % (t, c, m, v) for m, v in e.items() if m not in d["models"] or v not in SU.STATES]

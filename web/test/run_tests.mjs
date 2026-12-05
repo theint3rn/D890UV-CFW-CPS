@@ -8,6 +8,7 @@ import { FakeRadio, Radio } from "../js/link.js";
 import * as ST from "../js/stock.js";
 import * as R3 from "../js/rdt.js";
 import * as SU from "../js/support.js";
+import * as TH from "../js/theme.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const VEC = join(HERE, "..", "..", "tests", "vectors");
@@ -34,7 +35,7 @@ function sortKeys(x) {
   return x;
 }
 
-for (const [dir, name] of [[VEC, "sample"], [VEC, "minimal"], [VEC, "bad"], [VEC, "synth"], [PVEC, "d878"], [VEC, "digital"], [VEC, "digital_d168"], [VEC, "userdb"]]) {
+for (const [dir, name] of [[VEC, "sample"], [VEC, "minimal"], [VEC, "bad"], [VEC, "synth"], [PVEC, "d878"], [VEC, "digital"], [VEC, "digital_d168"], [VEC, "userdb"], [VEC, "theme"], [VEC, "theme_d168"], [VEC, "m17"], [VEC, "m17_d168"]]) {
   if (!existsSync(join(dir, name + ".d8cp"))) { skip(name); continue; }
   const bin = new Uint8Array(readFileSync(join(dir, name + ".d8cp")));
   const js = JSON.parse(readFileSync(join(dir, name + ".json"), "utf8"));
@@ -189,7 +190,7 @@ else {
 }
 
 // CSV import -> same bytes as Python; CSV export identical text
-for (const nm of ["chirp", "sample"]) {
+for (const nm of ["chirp", "sample", "m17"]) {
   const { cp } = importCsv(readFileSync(join(VEC, nm + ".csv"), "utf8"));
   cp.created = 1763600000;
   const want = new Uint8Array(readFileSync(join(VEC, nm + ".csv.d8cp")));
@@ -199,6 +200,8 @@ for (const nm of ["chirp", "sample"]) {
 {
   const js = JSON.parse(readFileSync(join(VEC, "sample.json"), "utf8"));
   ok(exportCsv(C.fromDict(js)) === readFileSync(join(VEC, "sample.csv"), "utf8"), "CSV export identical to Python");
+  const j17 = JSON.parse(readFileSync(join(VEC, "m17.json"), "utf8"));
+  ok(exportCsv(C.fromDict(j17)) === readFileSync(join(VEC, "m17.csv"), "utf8"), "M17 CSV export (m17_voice) identical to Python");
 }
 
 // link protocol against a JS model of prog.c (same behaviour as tests/fake_radio.py)
@@ -281,5 +284,28 @@ ST.use("D890UV");
 for (const [q, path, want] of [["", "/", "D890UV"], ["?model=D168UV", "/", "D168UV"], ["?model=d168uv", "/", "D168UV"],
   ["", "/D168UV-CFW-CPS/", "D168UV"], ["?model=D890UV", "/d168/", "D890UV"], ["?model=bogus", "/", "D890UV"], ["?model=bogus", "/d168-cps/index.html", "D168UV"]])
   ok(C.modelFromUrl(q, path) === want, `modelFromUrl(${q}, ${path}) == ${want}`);
+// colour themes (cps/theme.py == js/theme.js)
+{
+  const tv = JSON.parse(readFileSync(join(VEC, "themes.json"), "utf8"));
+  let bad = 0, badw = 0, badr = 0;
+  for (const c of tv.cases) {
+    const r = TH.generate(c.base, c.light, c.overrides);
+    if (JSON.stringify(r.colors) !== JSON.stringify(c.colors)) bad++;
+    if (JSON.stringify(r.warnings) !== JSON.stringify(c.warnings)) badw++;
+    const rec = TH.encodeRecord(r.colors, parseInt(c.base.slice(1), 16), c.light, Object.keys(c.overrides).length > 0, 0);
+    if (Buffer.from(rec).toString("hex") !== c.record) badr++;
+  }
+  ok(bad === 0, `themes: ${tv.cases.length} generator cases, colours == Python (${bad} differ)`);
+  ok(badw === 0, `themes: warnings == Python (${badw} differ)`);
+  ok(badr === 0, `themes: section 17 record bytes == Python (${badr} differ)`);
+  for (const [n, cols] of Object.entries(tv.presets)) ok(JSON.stringify(TH.presetColors(n)) === JSON.stringify(cols), `themes: preset ${n}`);
+  ok(tv.contrast.every(([a, b, c]) => Math.abs(TH.contrast(a, b) - c) < 1e-8), "themes: WCAG contrast");
+  const d = TH.decodeRecord(Uint8Array.from(Buffer.from(tv.cases[0].record, "hex")));
+  ok(d && d.colors.length === TH.N && d.select === 0, "themes: record decodes");
+  const broken = Uint8Array.from(Buffer.from(tv.cases[0].record, "hex")); broken[10] ^= 1;
+  ok(TH.decodeRecord(broken) === null, "themes: bad CRC -> null (radio uses the default)");
+  ok(tv.cases.filter((c) => !Object.keys(c.overrides).length).every((c) => TH.PAIRS.every(([f, b]) =>
+    TH.contrast(c.colors[TH.IDX[f]], c.colors[TH.IDX[b]]) >= TH.MIN_CONTRAST)), "themes: generated pairs >= 4.5:1");
+}
 console.log(`${pass} passed, ${fail} failed${skipped ? `, ${skipped} skipped (stock CPS files not present)` : ""}`);
 process.exit(fail ? 1 : 0);

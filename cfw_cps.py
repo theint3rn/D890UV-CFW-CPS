@@ -11,6 +11,9 @@
   cfw_cps.py diff A B                           what would change
   cfw_cps.py info PORT                          identify + info block
   cfw_cps.py show FILE                          summary
+  cfw_cps.py theme --base #RRGGBB [--dark|--light] [--set ROLE=#RRGGBB ...] [--out T.json] [--codeplug CP --select S]
+                                                colour theme: palette (RGB565 + how the panel shows it), contrast fixes
+                                                and warnings; --codeplug writes it into a codeplug file (section 17)
 An .rdt that was not opened from one is written on the built-in blank file, or on --rdt-template FILE (README).
 PORT: tcp:localhost:3470 (emulator) or /dev/ttyUSB0 (cable; writes need --allow-hardware + the owner's OK).
 """
@@ -49,6 +52,33 @@ def show(cp):
         print("  ...")
 
 
+def theme_cmd(args):
+    from cps import theme as T
+    import json
+    ov = {}
+    for kv in args.set:
+        k, _, v = kv.partition("=")
+        ov[k.strip()] = v.strip()
+    th = C.Theme(args.base, bool(args.light), args.select, ov).normalize()
+    cols, warns = th.colors()
+    print("theme %s %s (%d roles); RGB565, panel colour after RGB565:" % (th.base, "light" if th.light else "dark", T.N))
+    for (n, shown, h), c in zip(T.preview_rows(cols), cols):
+        print("  %-12s %s  %s%s" % (n, h, shown, "  (manual)" if n in th.overrides else ""))
+    for w in warns:
+        print("warning: %s" % w)
+    if args.out:
+        json.dump({"base": th.base, "light": th.light, "select": th.select, "overrides": th.overrides,
+                   "colors": ["%04X" % c for c in cols], "shown": [r[1] for r in T.preview_rows(cols)],
+                   "roles": T.NAMES, "warnings": warns}, open(args.out, "w"), indent=1)
+        print("wrote %s" % args.out)
+    if args.codeplug:
+        cp = C.load(args.codeplug)
+        cp.theme = th
+        C.save(cp, args.codeplug)
+        print("theme stored in %s (section 17, select %s)" % (args.codeplug, th.select))
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -68,6 +98,12 @@ def main(argv=None):
     a = sub.add_parser("diff"); a.add_argument("a"); a.add_argument("b")
     a = sub.add_parser("info"); a.add_argument("port")
     a = sub.add_parser("show"); a.add_argument("file")
+    a = sub.add_parser("theme"); a.add_argument("--base", required=True, help="#RRGGBB")
+    g = a.add_mutually_exclusive_group(); g.add_argument("--dark", action="store_true"); g.add_argument("--light", action="store_true")
+    a.add_argument("--set", action="append", default=[], metavar="ROLE=#RRGGBB", help="manual colour for one role")
+    a.add_argument("--out", help="write the palette as JSON")
+    a.add_argument("--codeplug", help="store the theme in this codeplug file (.d8cp / .json / .yaml)")
+    a.add_argument("--select", default="custom", help="theme the radio uses after the write: custom, default, dark, light, contrast")
     for p in sub.choices.values():
         p.add_argument("--timeout", type=float, default=5.0)
         p.add_argument("--rdt-template", action="append", default=[], metavar="FILE",
@@ -140,6 +176,8 @@ def main(argv=None):
                 print("%-16s %s" % (k, hex(v) if k in ("base", "size", "crc") else v))
         elif args.cmd == "show":
             show(C.load(args.file))
+        elif args.cmd == "theme":
+            return theme_cmd(args)
     except (C.CodeplugError, link.LinkError, OSError, ValueError) as e:
         print("error: %s" % e, file=sys.stderr)
         return 1

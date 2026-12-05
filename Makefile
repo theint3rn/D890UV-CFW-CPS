@@ -8,6 +8,7 @@
 #   make web           serve the web CPS on http://localhost:8000/
 #   make web-test      headless browser test, in-page demo radio (needs playwright-core on NODE_PATH + chromium)
 #   make web-emu-test  web CPS -> ws_bridge.py -> Renode round trip
+#   make theme-web-test  Colour Theme page in headless Chromium (CDP, no npm packages)
 PY ?= python3
 test:
 	$(PY) -m pytest -q tests
@@ -23,6 +24,8 @@ web-test:
 	node web/test/browser_test.mjs
 web-emu-test:
 	$(PY) tools/web_emu_test.py
+theme-web-test:
+	node web/test/theme_page_test.mjs
 examples:
 	$(PY) tools/make_synth.py
-.PHONY: test vectors emu-test emu-test-d168 web web-test web-emu-test examples
+.PHONY: test vectors emu-test emu-test-d168 web web-test web-emu-test theme-web-test examples

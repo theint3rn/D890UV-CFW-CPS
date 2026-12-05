@@ -25,6 +25,7 @@ def sample():
         C.Channel(name="NXDN", rx_hz=441250000, tx_hz=441250000, mode="NXDN", ran=1, tg=300),
         C.Channel(name="DSTAR", rx_hz=145670000, tx_hz=145670000, mode="DSTAR", ur="CQCQCQ", rpt1="XX0RPT B", rpt2="XX0RPT G"),
         C.Channel(name="YSF", rx_hz=145375000, tx_hz=0, mode="YSF", dgid=20, power="low"),
+        C.Channel(name="M17 REF", rx_hz=433475000, tx_hz=433475000, mode="M17", m17_can=3, m17_dst="M17-M17 C"),
     ]
     cp.zones = [C.Zone("All", list(range(len(cp.channels)))), C.Zone("Digital", [3, 4, 5])]
     cp.scanlists = [C.ScanList("FM", [0, 1, 2], prio1=2)]
@@ -129,3 +130,49 @@ def test_diff():
     assert any(l.startswith("+ channel") and "NEW" in l for l in lines)
     assert any(l.startswith("settings.dmr_id") for l in lines)
     assert D.diff(a, sample()) == []
+
+
+def test_m17_settings_section():
+    """section 18 (M17 settings): only written when not default, layout = firmware cp_m17_t, round trip"""
+    cp = sample()
+    b0 = C.encode(cp)
+    assert C.SEC_M17 not in _section_ids(b0)
+    cp.m17 = C.M17Settings("N0CALL/P", "gnss", "hello", "mobile", True, True)
+    cp.channels[-1].vocoder = "Codec 2 1600"
+    b = C.encode(cp)
+    rec = _section(b, C.SEC_M17)
+    assert len(rec) == 64
+    assert rec[0:9] == b"N0CALL/P\0" and rec[9] == 2 and rec[10] == 3 and rec[11] == 1
+    assert rec[12:17] == b"hello" and rec[17:64] == bytes(47)
+    cx = _section(b, C.SEC_CHEXT)
+    assert cx[2] == 10                        # vocoder byte: firmware CH_VOC_C2_1600
+    cp2 = C.decode(b)
+    assert cp2.m17 == cp.m17 and cp2.channels[-1].vocoder == "Codec 2 1600"
+    assert C.encode(cp2) == b
+    assert C.from_dict(C.to_dict(cp)).m17 == cp.m17
+
+
+def test_m17_validate():
+    from cps import validate as V
+    cp = sample()
+    cp.m17 = C.M17Settings("bad call", "text", "x" * 53, "walking")
+    msgs = [i.msg for i in V.validate(cp) if i.where == "m17"]
+    assert any("M17 source" in m for m in msgs) and any("52 printable" in m for m in msgs)
+    assert any("station type" in m for m in msgs)
+
+
+def _dir(b):
+    import struct
+    n = struct.unpack_from("<H", b, 16)[0]
+    return [struct.unpack_from("<HHIII", b, C.HEADER_SIZE + 16 * i) for i in range(n)]
+
+
+def _section_ids(b):
+    return [d[0] for d in _dir(b)]
+
+
+def _section(b, sid):
+    for s, rs, cnt, off, _ in _dir(b):
+        if s == sid:
+            return b[off:off + (cnt if sid == C.SEC_STOCK else rs * cnt)]
+    return None

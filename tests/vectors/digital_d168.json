@@ -225,6 +225,39 @@
    "ysf_mode": "VW",
    "wiresx": true,
    "vocoder": "auto"
+  },
+  {
+   "name": "M17 REF",
+   "rx_hz": 433475000,
+   "tx_hz": 433475000,
+   "mode": "M17",
+   "trunk": false,
+   "scan_skip": false,
+   "power": "high",
+   "scanlist": null,
+   "talkaround": false,
+   "m17_can": 3,
+   "m17_dst": "M17-M17 C",
+   "vocoder": "auto"
+  },
+  {
+   "name": "NX TYPE-D",
+   "rx_hz": 451050000,
+   "tx_hz": 456050000,
+   "mode": "NXDN",
+   "trunk": true,
+   "scan_skip": false,
+   "power": "high",
+   "scanlist": null,
+   "talkaround": false,
+   "ran": 0,
+   "tg": 5,
+   "contact": null,
+   "tglist": null,
+   "trunksys": 3,
+   "vocoder": "auto",
+   "key": null,
+   "nxdn_rate": 4800
   }
  ],
  "zones": [
@@ -240,7 +273,8 @@
     6,
     7,
     8,
-    9
+    9,
+    10
    ]
   },
   {
@@ -370,11 +404,32 @@
    "control_channels": [
     451000000
    ],
-   "chan_step_hz": 12500,
+   "chan_step_hz": 6250,
    "base_hz": 0,
    "flags": 0,
    "rfss": 0,
    "site": 0,
+   "registration": true,
+   "phase2": false,
+   "bandplan": []
+  },
+  {
+   "name": "NX typeD",
+   "type": "NXDN_D",
+   "nac_cc": 0,
+   "wacn": 0,
+   "sysid": 0,
+   "tglist": null,
+   "control_channels": [
+    451000000,
+    451025000,
+    451050000
+   ],
+   "chan_step_hz": 12500,
+   "base_hz": 0,
+   "flags": 0,
+   "rfss": 3,
+   "site": 7,
    "registration": false,
    "phase2": false,
    "bandplan": []

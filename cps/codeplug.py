@@ -21,14 +21,16 @@ MODELS = {"D890UV": {"id": 0, "region": 0x60000, "ident": "D890CFW", "name": "D8
 MODEL_BY_ID = {v["id"]: k for k, v in MODELS.items()}
 MAX_CHANNELS = 4000            # firmware limit (cfwcp.c); the region size limits first (~1900)
 
-MODES = ["FM", "DMR", "P25", "P25P2", "DSTAR", "NXDN", "YSF"]     # = cfw_mode_t order (hal/modem.h)
+MODES = ["FM", "DMR", "P25", "P25P2", "DSTAR", "NXDN", "YSF", "M17"]     # = cfw_mode_t order (hal/modem.h)
 POWERS = ["low", "mid", "high", "turbo"]
 CONTACT_KINDS = ["group", "private", "all"]
 CONTACT_MODES = {"any": 0xFF, "DMR": 1, "P25": 2, "NXDN": 5}
 TRUNK_TYPES = {"P25": 1, "DMR_T3": 2, "NXDN_C": 3, "NXDN_D": 4}
-VOCODERS = ["auto", "AMBE+2", "AMBE+2 half-rate", "IMBE", "AMBE (D-STAR)", "AMBE+2 EHR", "AMBE+2 EFR", "YSF V/D", "YSF VW"]
+VOCODERS = ["auto", "AMBE+2", "AMBE+2 half-rate", "IMBE", "AMBE (D-STAR)", "AMBE+2 EHR", "AMBE+2 EFR", "YSF V/D", "YSF VW",
+            "Codec 2 3200", "Codec 2 1600"]   # index = CHEXT vocoder byte (firmware channels.h CH_VOC_C2_*)
 MODE_VOCODERS = {"DMR": ["auto", "AMBE+2"], "P25": ["auto", "IMBE"], "P25P2": ["auto", "AMBE+2 half-rate"],
-                 "NXDN": ["auto", "AMBE+2 EHR", "AMBE+2 EFR"], "DSTAR": ["auto", "AMBE (D-STAR)"], "YSF": ["auto", "YSF V/D", "YSF VW"]}
+                 "NXDN": ["auto", "AMBE+2 EHR", "AMBE+2 EFR"], "DSTAR": ["auto", "AMBE (D-STAR)"], "YSF": ["auto", "YSF V/D", "YSF VW"],
+                 "M17": ["auto", "Codec 2 3200", "Codec 2 1600"]}   # M17 TX: auto = Codec 2 3200; 1600 = voice+data
 YSF_MODES = ["DN", "VW", "DATA"]
 KEY_KINDS = {"DMR_BP": 2, "DMR_ARC4": 5, "DMR_AES128": 16, "DMR_AES256": 32, "P25_DES": 8, "P25_AES256": 32, "P25_ADP": 5,
              "NXDN_SCR": 2, "NXDN_DES": 8, "NXDN_AES": 32}          # kind -> key length in bytes
@@ -42,6 +44,10 @@ SEC_SETTINGS, SEC_CHANNELS, SEC_ZONES, SEC_SCANLISTS, SEC_CONTACTS, SEC_TGLISTS,
 SEC_STOCK = 10          # stock CPS data, byte stream (cps/stock.py encode_stock); rec_size 1, count = bytes
 SEC_CHEXT, SEC_KEYS, SEC_BANDPLAN, SEC_DSTAR_RPT, SEC_DIGISET = range(11, 16)
 SEC_USERDB = 16         # user database (DMR / NX Digital Contact List) for caller names; radio writes only, see encode()
+SEC_THEME = 17          # colour theme record (cps/theme.py), one 64-byte record; only written when cp.theme is set
+SEC_M17 = 18            # M17 settings, one 64-byte record; only written when cp.m17 differs from the defaults
+M17_META = ["off", "text", "gnss"]
+M17_STATIONS = {"fixed": 0, "mobile": 1, "handheld": 2, "other": 15}   # spec META GNSS station type
 USER_REC = 24           # u32 key = mode << 24 | id (sorted), char[8] callsign, char[12] name
 USER_MODES = {"DMR": 1, "NXDN": 5}
 JOURNAL_RESERVE = 24 * 1024   # the firmware's journal redo copy needs total_len <= region - 24 KB (CODEPLUG.md)
@@ -132,6 +138,8 @@ class Channel:
     rpt1: str = ""
     rpt2: str = ""
     dgid: int = 0                    # YSF (RX DG-ID, 0 = all)
+    m17_can: int = 0                 # M17 Channel Access Number 0..15, 16 = receive any (TX then uses 0)
+    m17_dst: str = ""                # M17 destination callsign / reflector ("M17-M17 C"), "" = BROADCAST (ALL)
     # digital extensions (section CHEXT, only for channels that differ from the defaults)
     talkaround: bool = False         # simplex on the repeater output (TX = RX frequency); = stock "Talk Around(Simplex)"
     vocoder: str = "auto"            # MODE_VOCODERS[mode]
@@ -153,6 +161,7 @@ MODE_FIELDS = {
     "NXDN": ["ran", "tg", "contact", "tglist", "trunksys", "vocoder", "key", "nxdn_rate"],
     "DSTAR": ["ur", "rpt1", "rpt2", "vocoder", "dstar_rpt"],
     "YSF": ["dgid", "dgid_tx", "ysf_mode", "wiresx", "vocoder"],
+    "M17": ["m17_can", "m17_dst", "vocoder"],
 }
 EXT_DEFAULTS = {"talkaround": False, "vocoder": "auto", "key": None, "nxdn_rate": 4800, "dgid_tx": None, "ysf_mode": "DN",
                 "wiresx": False, "dstar_rpt": None, "tdma_direct": False}
@@ -165,6 +174,7 @@ def channel_defaults_for(mode):
     c = Channel(mode=mode)
     c.cc, c.slot, c.tg, c.contact, c.tglist, c.trunksys = 0, 0, 0, None, None, None
     c.nac, c.wacn, c.sysid, c.ran, c.dgid = 0, 0, 0, 0, 0
+    c.m17_can, c.m17_dst = 0, ""
     c.ur = c.rpt1 = c.rpt2 = ""
     c.wide, c.rx_tone, c.tx_tone = False, None, None
     for k, v in EXT_DEFAULTS.items():
@@ -224,18 +234,18 @@ class TgList:
 @dataclass
 class TrunkSystem:
     name: str = ""
-    type: str = "P25"                # P25 / DMR_T3
+    type: str = "P25"                # P25 / DMR_T3 / NXDN_C (Type-C) / NXDN_D (Type-D)
     nac_cc: int = 0                  # P25 NAC / DMR colour code (0 = take the channel's)
     wacn: int = 0
     sysid: int = 0
     tglist: int = None               # talkgroup priority list (index into tglists)
-    control_channels: list = field(default_factory=list)   # Hz, hunted in order
-    chan_step_hz: int = 12500        # DMR Tier III channel plan step
-    base_hz: int = 0                 # DMR Tier III LPCN 1 frequency (0 = first control channel)
+    control_channels: list = field(default_factory=list)   # Hz, hunted in order (NXDN Type-D: repeaters 1..n)
+    chan_step_hz: int = 12500        # DMR Tier III / NXDN channel plan step (NXDN: 0 = 6.25 / 12.5 kHz by rate)
+    base_hz: int = 0                 # DMR Tier III LPCN 1 / NXDN channel 1 frequency (0 = first control channel)
     flags: int = 0
-    rfss: int = 0                    # P25 home RFSS / NXDN area
-    site: int = 0                    # P25 / DMR T3 / NXDN home site
-    registration: bool = False       # register with the system (needs TX; cfw RX-only today)
+    rfss: int = 0                    # P25 home RFSS / NXDN Type-D Home Repeater 1..30
+    site: int = 0                    # P25 / DMR T3 home site / NXDN Type-D site code (0 = any)
+    registration: bool = False       # register with the system (transmits; cfw: NXDN Type-C only)
     phase2: bool = False             # P25: Phase 2 TDMA voice channels
     bandplan: list = field(default_factory=list)   # P25 IDEN_UP entries / NXDN channel plan (BandPlan)
 
@@ -286,6 +296,16 @@ class DigiSettings:
 
 
 @dataclass
+class M17Settings:
+    src: str = ""                    # M17 source callsign (up to 9, M17 alphabet, e.g. "N0CALL/P"); "" = radio callsign
+    meta: str = "off"                # TX META: off, text, gnss (position from the GPS while it has a fix)
+    text: str = ""                   # META text sent with meta = text (up to 52 printable ASCII characters)
+    station: str = "handheld"        # GNSS station type (M17_STATIONS)
+    rx_hide_text: bool = False       # do not show received META text
+    rx_any_can: bool = False         # receive every CAN (the channel CAN is then used for TX only)
+
+
+@dataclass
 class Codeplug:
     settings: Settings = field(default_factory=Settings)
     channels: list = field(default_factory=list)
@@ -301,11 +321,40 @@ class Codeplug:
     dstar_rpts: list = field(default_factory=list)
     digi: DigiSettings = field(default_factory=DigiSettings)
     model: str = "D890UV"                           # radio model (MODELS); selects the stock CPS schema
+    theme: "Theme" = None                           # colour theme (codeplug section 17); None = no record (radio default)
+    m17: M17Settings = field(default_factory=M17Settings)   # M17 settings (section 18, written when not default)
 
     def normalize(self):
         for c in self.channels:
             normalize_channel(c)
+        if self.theme is not None:
+            self.theme.normalize()
         return self
+
+
+@dataclass
+class Theme:
+    """Colour theme: generated from base (cps/theme.py), manual colours in overrides {role: '#RRGGBB'} (kept as the panel
+    shows them after RGB565). select = the theme the radio uses after the write: custom (these colours) or a preset."""
+    base: str = "#1E50C8"
+    light: bool = False
+    select: str = "custom"
+    overrides: dict = field(default_factory=dict)
+
+    def normalize(self):
+        from . import theme as TH
+        self.base = TH.hexrgb(TH.parse_hex(self.base))
+        if self.select not in TH.PRESETS:
+            raise CodeplugError("theme: select must be one of %s" % ", ".join(TH.PRESETS))
+        self.overrides = {k: TH.hexrgb(TH.x565(TH.q565(TH.parse_hex(v)))) for k, v in sorted(self.overrides.items())}
+        for k in self.overrides:
+            if k not in TH.IDX:
+                raise CodeplugError("theme: unknown role %r" % k)
+        return self
+
+    def colors(self):
+        from . import theme as TH
+        return TH.generate(self.base, self.light, self.overrides)
 
 
 # ---------------------------------------------------------------- helpers
@@ -405,6 +454,8 @@ def _enc_channel(c):
         u = _s(c.ur, 8) + _s(c.rpt1, 8) + _s(c.rpt2, 8)
     elif m == "YSF":
         u = struct.pack("<B", c.dgid)
+    elif m == "M17":
+        u = struct.pack("<B", c.m17_can) + _s(c.m17_dst, 9)
     else:
         u = b""
     b = head + u.ljust(32, b"\0")
@@ -439,6 +490,8 @@ def _dec_channel(b):
         c.ur, c.rpt1, c.rpt2 = _us(u[0:8]), _us(u[8:16]), _us(u[16:24])
     elif m == "YSF":
         c.dgid = u[0]
+    elif m == "M17":
+        c.m17_can, c.m17_dst = u[0], _us(u[1:10])
     return c
 
 
@@ -468,6 +521,18 @@ def _dec_digi(b):
     g.ysf_mode = YSF_MODES[ym] if ym < len(YSF_MODES) else "DN"
     g.dprs_symbol, g.dprs_comment = _us(b[8:10]), _us(b[10:30])
     return g
+
+
+def _enc_m17(m):
+    flags = (1 if m.rx_hide_text else 0) | (2 if m.rx_any_can else 0)
+    return _s(m.src, 9) + struct.pack("<BBB", M17_META.index(m.meta), flags, M17_STATIONS[m.station]) + _s(m.text, 52)
+
+
+def _dec_m17(b):
+    meta, flags, st = b[9], b[10], b[11]
+    names = {v: k for k, v in M17_STATIONS.items()}
+    return M17Settings(_us(b[0:9]), M17_META[meta] if meta < len(M17_META) else "off", _us(b[12:64]),
+                       names.get(st, "other"), bool(flags & 1), bool(flags & 2))
 
 
 def encode(cp, for_radio=True):
@@ -524,6 +589,16 @@ def encode(cp, for_radio=True):
     from . import stock as ST
     stock_b = ST.encode_stock(cp, for_radio)
     order = list(REC_SIZE)
+    if cp.theme is not None:
+        from . import theme as TH
+        th = cp.theme.normalize()
+        order.append(SEC_THEME)
+        recs[SEC_THEME] = [TH.encode_record(th.colors()[0], int(th.base[1:], 16), th.light, bool(th.overrides),
+                                            TH.PRESETS.index(th.select))]
+    m17 = getattr(cp, "m17", None) or M17Settings()
+    if m17 != M17Settings():
+        order.append(SEC_M17)
+        recs[SEC_M17] = [_enc_m17(m17)]
     if stock_b:
         order.append(SEC_STOCK)
         recs[SEC_STOCK] = [stock_b]
@@ -551,6 +626,8 @@ def encode(cp, for_radio=True):
             dirent += struct.pack("<HHIII", sid, 1, len(data), off + len(body), 0)
         elif sid == SEC_USERDB:
             dirent += struct.pack("<HHIII", sid, USER_REC, len(recs[sid]), off + len(body), 0)
+        elif sid in (SEC_THEME, SEC_M17):
+            dirent += struct.pack("<HHIII", sid, 64, 1, off + len(body), 0)
         else:
             dirent += struct.pack("<HHIII", sid, REC_SIZE[sid], len(recs[sid]), off + len(body), 0)
         body += data + b"\0" * (-len(data) % 4)
@@ -682,12 +759,30 @@ def decode(b):
         cp.dstar_rpts.append(DstarRepeater(_us(r[:16]), _us(r[16:24]), _us(r[24:32]), rx, tx, bool(fl & 1)))
     if secs.get(SEC_DIGISET):
         cp.digi = _dec_digi(secs[SEC_DIGISET][0])
+    if secs.get(SEC_THEME):                 # before the stock section: its radio edits journal may change select
+        cp.theme = _dec_theme(secs[SEC_THEME][0])
+    if secs.get(SEC_M17) and len(secs[SEC_M17][0]) == 64:
+        cp.m17 = _dec_m17(secs[SEC_M17][0])
     from . import stock as ST
     ST.use(cp.model)
     if secs.get(SEC_STOCK):
         ST.decode_stock(secs[SEC_STOCK][0], cp)
     _dec_userdb(cp, secs.get(SEC_USERDB, []))
     return cp
+
+
+def _dec_theme(b):
+    """theme record -> Theme (None when the record is bad: the radio then uses its default). Manual colours = roles whose
+    stored colour differs from the generator's."""
+    from . import theme as TH
+    r = TH.decode_record(b)
+    if r is None:
+        return None
+    base = "#%06X" % (r["base_rgb"] & 0xFFFFFF)
+    gen = TH.generate(base, r["light"])[0]
+    ov = {n: TH.hexrgb(TH.x565(c)) for n, c, g in zip(TH.NAMES, r["colors"], gen) if c != g}
+    sel = TH.PRESETS[r["select"]] if r["select"] < len(TH.PRESETS) else "custom"
+    return Theme(base, r["light"], sel, ov)
 
 
 def _dec_userdb(cp, recs):
@@ -738,6 +833,10 @@ def to_dict(cp):
         d["model"] = cp.model
     if cp.stock:
         d["stock"] = cp.stock
+    if cp.theme is not None:
+        d["theme"] = asdict(cp.theme)
+    if cp.m17 != M17Settings():
+        d["m17"] = asdict(cp.m17)
     return d
 
 
@@ -776,6 +875,9 @@ def from_dict(d):
     cp.keys = [_mk(Key, x) for x in d.get("keys", [])]
     cp.dstar_rpts = [_mk(DstarRepeater, x) for x in d.get("dstar_rpts", [])]
     cp.digi = _mk(DigiSettings, d.get("digi", {}))
+    if d.get("theme") is not None:
+        cp.theme = _mk(Theme, d["theme"]).normalize()
+    cp.m17 = _mk(M17Settings, d.get("m17") or {})
     from . import stock as ST
     ST.use(cp.model)
     return cp

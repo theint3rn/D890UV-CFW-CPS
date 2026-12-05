@@ -1,0 +1,6 @@
+name,rx_mhz,tx_mhz,mode,bw,power,rx_tone,tx_tone,cc,slot,tg,contact,nac,wacn,sysid,ran,dgid,ur,rpt1,rpt2,trunk,scanlist,zone,m17_can,m17_dst,m17_voice
+2M CALL,146.52000,146.52000,FM,25,high,,,,,,,,,,,,,,,,,,,,
+70CM CALL,446.00000,446.00000,FM,25,high,,,,,,,,,,,,,,,,,,,,
+M17 3200,433.47500,433.47500,M17,,high,,,,,,,,,,,,,,,,,,0,,3200
+M17 1600,433.47500,433.47500,M17,,high,,,,,,,,,,,,,,,,,,5,M17-M17 C,1600
+M17 AUTO,144.93750,144.93750,M17,,high,,,,,,,,,,,,,,,,,,16,,

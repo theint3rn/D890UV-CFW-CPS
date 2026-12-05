@@ -44,8 +44,58 @@ def stock_set(lst, name, out=OUT):
     open(os.path.join(out, name + ".json"), "w").write(C.dumps_json(cp))
 
 
+def theme_vectors(out=OUT):
+    """colour themes: generator cases (themes.json) and two codeplugs with a theme record (section 17)"""
+    import random
+    from cps import theme as T
+    rnd = random.Random(17)
+    cases = [("#1E50C8", False, {}), ("#1E50C8", True, {}), ("#000000", False, {}), ("#FFFFFF", True, {}),
+             ("#FFFF00", True, {}), ("#00FF00", False, {}), ("#C02060", False, {"bg": "#203040", "hl_text": "#808080"})]
+    cases += [("#%06X" % rnd.randrange(1 << 24), bool(i % 2), {}) for i in range(200)]
+    res = []
+    for base, light, ov in cases:
+        cols, w = T.generate(base, light, ov)
+        res.append({"base": base, "light": light, "overrides": ov, "colors": cols, "warnings": w,
+                    "record": T.encode_record(cols, int(base[1:], 16), light, bool(ov), 0).hex()})
+    pre = {n: T.preset_colors(n) for n in T.PRESETS[1:]}
+    json.dump({"cases": res, "presets": pre, "contrast": [[a, b, round(T.contrast(a, b), 9)] for a, b in
+                                                           ((0, 0xFFFF), (0x065B, 0), (0x1A99, 0xFE80), (0x6B6D, 0))]},
+              open(os.path.join(out, "themes.json"), "w"), indent=0)
+    t1 = C.new_codeplug()
+    t1.created = 1763600000
+    t1.theme = C.Theme("#C02060", False, "custom", {"bg": "#203040"})
+    put("theme", t1.normalize())
+    t2 = C.new_codeplug("D168UV")
+    t2.theme = C.Theme("#2E8B57", True, "dark", {})
+    put("theme_d168", t2.normalize())
+
+
+def m17_cp(model="D890UV"):
+    """M17 options: section 18 settings, Codec 2 3200 / 1600 channel vocoders (CHEXT)"""
+    cp = C.new_codeplug(model)
+    cp.created = 1763600000
+    cp.settings.callsign = "N0CALL"
+    cp.channels += [
+        C.Channel(name="M17 3200", rx_hz=433475000, tx_hz=433475000, mode="M17", m17_can=0, vocoder="Codec 2 3200"),
+        C.Channel(name="M17 1600", rx_hz=433475000, tx_hz=433475000, mode="M17", m17_can=5, m17_dst="M17-M17 C",
+                  vocoder="Codec 2 1600"),
+        C.Channel(name="M17 AUTO", rx_hz=144937500, tx_hz=144937500, mode="M17", m17_can=16),
+    ]
+    cp.m17 = C.M17Settings("N0CALL/P", "text", "cfw M17 META text test, four blocks of 13 bytes.", "mobile",
+                           False, True) if model == "D890UV" else C.M17Settings("XX0D168", "gnss", "", "handheld", True, False)
+    return cp.normalize()
+
+
+def m17_vectors(out=OUT):
+    put("m17", m17_cp())
+    put("m17_d168", m17_cp("D168UV"))
+    open(os.path.join(out, "m17.csv"), "w").write(import_csv.export_csv(m17_cp()))
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
+    theme_vectors()
+    m17_vectors()
     s = sample()
     put("sample", s)
     e = C.new_codeplug()
@@ -62,6 +112,7 @@ def main():
     bad.channels[9].dgid = 120
     bad.zones[0].channels += [500, 0]
     bad.trunksys[0].control_channels = []
+    bad.trunksys.append(C.TrunkSystem("bad D", "NXDN_D", 0, control_channels=[451000000], rfss=5, site=251))
     bad.settings.dmr_id = 99999999
     bad.settings.callsign = "TOO LONG CALL"
     put("bad", bad)
@@ -95,6 +146,9 @@ def main():
     s2.trunksys[0].bandplan = [C.BandPlan(1, 851006250, 6250, -45000000, 12500, False, 1), C.BandPlan(2, 762006250, 12500, 30000000, 12500, True, 2)]
     s2.trunksys[0].rfss, s2.trunksys[0].site, s2.trunksys[0].phase2 = 1, 2, True
     s2.trunksys.append(C.TrunkSystem("NX site", "NXDN_C", 5, control_channels=[451000000]))
+    s2.trunksys[-1].registration, s2.trunksys[-1].chan_step_hz = True, 6250
+    s2.trunksys.append(C.TrunkSystem("NX typeD", "NXDN_D", 0, control_channels=[451000000, 451025000, 451050000], rfss=3, site=7))
+    s2.channels.append(C.Channel(name="NX TYPE-D", rx_hz=451050000, tx_hz=456050000, mode="NXDN", trunk=True, tg=5, trunksys=3))
     s2.channels[7].trunksys, s2.channels[7].nxdn_rate, s2.channels[7].vocoder, s2.channels[7].key = 2, 9600, "AMBE+2 EFR", None
     s2.channels[5].key, s2.channels[5].talkaround = 0, True
     s2.channels[9].dgid_tx, s2.channels[9].ysf_mode, s2.channels[9].wiresx = 30, "VW", True
@@ -145,7 +199,7 @@ def main():
              "3,AIR,121.500000,,0.000000,,88.5,88.5,023,NN,AM,5.00,\n")
     open(os.path.join(OUT, "chirp.csv"), "w").write(chirp)
     open(os.path.join(OUT, "sample.csv"), "w").write(import_csv.export_csv(s))
-    for nm in ("chirp", "sample"):
+    for nm in ("chirp", "sample", "m17"):
         p = os.path.join(OUT, nm + ".csv")
         cp, _ = import_csv.import_csv(p)
         cp.created = 1763600000

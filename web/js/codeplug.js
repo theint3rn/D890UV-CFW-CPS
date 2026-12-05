@@ -1,6 +1,7 @@
 // cfw codeplug core for the web CPS: model (= the JSON schema of cps/codeplug.py to_dict), binary "D8CP" v1
 // encoder/decoder, validation, diff. Port of cps/codeplug.py, cps/validate.py, cps/diff.py; tests/vectors/ keep
 // both sides byte-identical (web/test/run_tests.mjs). Works in browsers and in node (ES module, no deps).
+import * as TH from "./theme.js";
 
 export const MAGIC = "D8CP";
 export const VERSION = 1;
@@ -17,14 +18,16 @@ export function modelFromUrl(search = "", pathname = "") {
 }
 const regionOf = (cp) => MODELS[modelOf(cp)].region;
 export const MAX_CHANNELS = 4000;
-export const MODES = ["FM", "DMR", "P25", "P25P2", "DSTAR", "NXDN", "YSF"];
+export const MODES = ["FM", "DMR", "P25", "P25P2", "DSTAR", "NXDN", "YSF", "M17"];
 export const POWERS = ["low", "mid", "high", "turbo"];
 export const CONTACT_KINDS = ["group", "private", "all"];
 export const CONTACT_MODES = { any: 0xff, DMR: 1, P25: 2, NXDN: 5 };
 export const TRUNK_TYPES = { P25: 1, DMR_T3: 2, NXDN_C: 3, NXDN_D: 4 };
-export const VOCODERS = ["auto", "AMBE+2", "AMBE+2 half-rate", "IMBE", "AMBE (D-STAR)", "AMBE+2 EHR", "AMBE+2 EFR", "YSF V/D", "YSF VW"];
+export const VOCODERS = ["auto", "AMBE+2", "AMBE+2 half-rate", "IMBE", "AMBE (D-STAR)", "AMBE+2 EHR", "AMBE+2 EFR", "YSF V/D", "YSF VW",
+  "Codec 2 3200", "Codec 2 1600"];   // index = CHEXT vocoder byte (firmware channels.h CH_VOC_C2_*)
 export const MODE_VOCODERS = { DMR: ["auto", "AMBE+2"], P25: ["auto", "IMBE"], P25P2: ["auto", "AMBE+2 half-rate"],
-  NXDN: ["auto", "AMBE+2 EHR", "AMBE+2 EFR"], DSTAR: ["auto", "AMBE (D-STAR)"], YSF: ["auto", "YSF V/D", "YSF VW"] };
+  NXDN: ["auto", "AMBE+2 EHR", "AMBE+2 EFR"], DSTAR: ["auto", "AMBE (D-STAR)"], YSF: ["auto", "YSF V/D", "YSF VW"],
+  M17: ["auto", "Codec 2 3200", "Codec 2 1600"] };   // M17 TX: auto = Codec 2 3200; 1600 = voice+data
 export const YSF_MODES = ["DN", "VW", "DATA"];
 export const KEY_KINDS = { DMR_BP: 2, DMR_ARC4: 5, DMR_AES128: 16, DMR_AES256: 32, P25_DES: 8, P25_AES256: 32, P25_ADP: 5,
   NXDN_SCR: 2, NXDN_DES: 8, NXDN_AES: 32 };
@@ -38,6 +41,39 @@ const NONE16 = 0xffff, NONE8 = 0xff;
 const REC_SIZE = { 1: 128, 2: 64, 3: 24, 4: 28, 5: 24, 6: 24, 7: 48, 8: 4, 9: 2, 11: 32, 12: 56, 13: 24, 14: 48, 15: 64 };
 const SEC_STOCK = 10;
 const SEC_USERDB = 16, USER_REC = 24, JOURNAL_RESERVE = 24 * 1024;   // cps/codeplug.py: user database section
+export const SEC_THEME = 17;   // colour theme record (theme.js), one 64-byte record, only when cp.theme is set
+export const SEC_M17 = 18;     // M17 settings, one 64-byte record, only when cp.m17 differs from the defaults
+export const M17_META = ["off", "text", "gnss"];
+export const M17_STATIONS = { fixed: 0, mobile: 1, handheld: 2, other: 15 };   // spec META GNSS station type
+/** M17 settings defaults (cps/codeplug.py M17Settings) */
+export function m17Defaults() {
+  return { src: "", meta: "off", text: "", station: "handheld", rx_hide_text: false, rx_any_can: false };
+}
+export const m17IsDefault = (m) => { const d = m17Defaults(); return !m || Object.keys(d).every((k) => m[k] === d[k]); };
+
+/** theme {base, light, select, overrides} -> normalized copy (cps/codeplug.py Theme.normalize) */
+export function normalizeTheme(t) {
+  const known = ["base", "light", "select", "overrides"];
+  for (const k of Object.keys(t)) if (!known.includes(k)) throw new CodeplugError(`Theme: unknown field(s) ${k}`);
+  const o = { base: TH.hexrgb(TH.parseHex(t.base === undefined ? "#1E50C8" : t.base)), light: !!t.light,
+    select: t.select === undefined ? "custom" : t.select, overrides: {} };
+  if (!TH.PRESETS.includes(o.select)) throw new CodeplugError(`theme: select must be one of ${TH.PRESETS.join(", ")}`);
+  for (const k of Object.keys(t.overrides || {}).sort()) {
+    if (!(k in TH.IDX)) throw new CodeplugError(`theme: unknown role '${k}'`);
+    o.overrides[k] = TH.hexrgb(TH.x565(TH.q565(TH.parseHex(t.overrides[k]))));
+  }
+  return o;
+}
+export const themeColors = (t) => TH.generate(t.base, t.light, t.overrides);
+export const THEME_PRESETS = TH.PRESETS;
+function decTheme(b) {
+  const r = TH.decodeRecord(b);
+  if (!r) return null;
+  const base = "#" + (r.base_rgb & 0xffffff).toString(16).toUpperCase().padStart(6, "0");
+  const gen = TH.generate(base, r.light).colors, ov = {};
+  TH.NAMES.forEach((n, i) => { if (r.colors[i] !== gen[i]) ov[n] = TH.hexrgb(TH.x565(r.colors[i])); });
+  return { base, light: r.light, select: TH.PRESETS[r.select] || "custom", overrides: ov };
+}
 /** result of the last encode(cp, true): user database entries written / left out (no room) */
 export const LAST_USERDB = { written: 0, dropped: 0 };
 /** stock DMR / NX Digital Contact Lists -> [[key, callsign, name]] (cps.codeplug.user_records) */
@@ -78,6 +114,7 @@ export const MODE_FIELDS = {
   P25P2: ["nac", "slot", "tg", "contact", "tglist", "trunksys", "wacn", "sysid", "vocoder", "key"],
   NXDN: ["ran", "tg", "contact", "tglist", "trunksys", "vocoder", "key", "nxdn_rate"],
   DSTAR: ["ur", "rpt1", "rpt2", "vocoder", "dstar_rpt"], YSF: ["dgid", "dgid_tx", "ysf_mode", "wiresx", "vocoder"],
+  M17: ["m17_can", "m17_dst", "vocoder"],
 };
 export const EXT_DEFAULTS = { talkaround: false, vocoder: "auto", key: null, nxdn_rate: 4800, dgid_tx: null, ysf_mode: "DN",
   wiresx: false, dstar_rpt: null, tdma_direct: false };
@@ -96,7 +133,7 @@ export function settingsDefaults() {
 }
 
 const MODE_DEFAULTS = Object.assign({ cc: 0, slot: 0, tg: 0, contact: null, tglist: null, trunksys: null, nac: 0, wacn: 0, sysid: 0,
-  ran: 0, ur: "", rpt1: "", rpt2: "", dgid: 0, wide: false, rx_tone: null, tx_tone: null }, EXT_DEFAULTS);
+  ran: 0, ur: "", rpt1: "", rpt2: "", dgid: 0, m17_can: 0, m17_dst: "", wide: false, rx_tone: null, tx_tone: null }, EXT_DEFAULTS);
 
 /** canonical channel dict: exactly the keys to_dict() writes for its mode, missing ones defaulted */
 export function normalizeChannel(c) {
@@ -175,6 +212,11 @@ export function fromDict(d) {
   for (const k of Object.keys(d.digi || {})) if (!(k in dd)) throw new CodeplugError(`DigiSettings: unknown field(s) ${k}`);
   cp.digi = Object.assign(dd, d.digi || {});
   if (d.stock && Object.keys(d.stock).length) cp.stock = JSON.parse(JSON.stringify(d.stock));
+  if (d.theme !== undefined && d.theme !== null) cp.theme = normalizeTheme(d.theme);
+  const md = m17Defaults();
+  for (const k of Object.keys(d.m17 || {})) if (!(k in md)) throw new CodeplugError(`M17Settings: unknown field(s) ${k}`);
+  const m17 = Object.assign(md, d.m17 || {});
+  if (!m17IsDefault(m17)) cp.m17 = m17;
   return cp;
 }
 
@@ -266,6 +308,7 @@ function encChannel(c0) {
   else if (m === "NXDN") u.u8(c.ran).pad(3).u32(c.tg).u16(ref16(c.contact)).u16(ref16(c.tglist)).u16(ref16(c.trunksys));
   else if (m === "DSTAR") u.str(c.ur, 8).str(c.rpt1, 8).str(c.rpt2, 8);
   else if (m === "YSF") u.u8(c.dgid);
+  else if (m === "M17") u.u8(c.m17_can).str(c.m17_dst, 9);
   u.pad(32 - u.length);
   w.a.push(...u.a);
   return w.bytes();
@@ -340,6 +383,18 @@ export function encode(cp, forRadio = true) {
   recs[9] = pool16.map((v) => new W().u16(v).bytes());
   recs[8] = pool32.map((v) => new W().u32(v).bytes());
   const order = [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15];
+  if (cp.theme) {
+    const t = normalizeTheme(cp.theme);
+    order.push(SEC_THEME);
+    recs[SEC_THEME] = [TH.encodeRecord(themeColors(t).colors, parseInt(t.base.slice(1), 16), t.light, Object.keys(t.overrides).length > 0,
+      TH.PRESETS.indexOf(t.select))];
+  }
+  if (!m17IsDefault(cp.m17)) {
+    const m = Object.assign(m17Defaults(), cp.m17);
+    order.push(SEC_M17);
+    recs[SEC_M17] = [new W().str(m.src, 9).u8(M17_META.indexOf(m.meta)).u8((m.rx_hide_text ? 1 : 0) | (m.rx_any_can ? 2 : 0))
+      .u8(M17_STATIONS[m.station]).str(m.text, 52).bytes()];
+  }
   useModel(cp);
   const stockB = STOCK ? STOCK.encodeStock(cp, forRadio) : new Uint8Array(0);
   if (stockB.length) { order.push(SEC_STOCK); recs[SEC_STOCK] = [stockB]; }
@@ -360,6 +415,8 @@ export function encode(cp, forRadio = true) {
     let n = 0; for (const r of recs[sid]) n += r.length;
     if (sid === SEC_STOCK) dir.u16(sid).u16(1).u32(n).u32(off + blen).u32(0);
     else if (sid === SEC_USERDB) dir.u16(sid).u16(USER_REC).u32(recs[sid].length).u32(off + blen).u32(0);
+    else if (sid === SEC_THEME) dir.u16(sid).u16(TH.REC_SIZE).u32(1).u32(off + blen).u32(0);
+    else if (sid === SEC_M17) dir.u16(sid).u16(64).u32(1).u32(off + blen).u32(0);
     else dir.u16(sid).u16(REC_SIZE[sid]).u32(recs[sid].length).u32(off + blen).u32(0);
     for (const r of recs[sid]) body.push(r);
     const p = (4 - (n % 4)) % 4;
@@ -442,6 +499,7 @@ function decChannel(b) {
   } else if (m === "DSTAR") {
     Object.assign(c, { ur: cstr(b, o, 8), rpt1: cstr(b, o + 8, 8), rpt2: cstr(b, o + 16, 8) });
   } else if (m === "YSF") c.dgid = b[o];
+  else if (m === "M17") Object.assign(c, { m17_can: b[o], m17_dst: cstr(b, o + 1, 9) });
   return normalizeChannel(c);
 }
 
@@ -518,6 +576,14 @@ export function decode(b) {
     cp.digi = { dstar_dprs: !!(fl & 1), dstar_gps_interval_s: q.getUint16(2, true), dstar_auto_reply: !!(fl & 2),
       dprs_symbol: cstr(r, 8, 2), dprs_comment: cstr(r, 10, 20), dmr_t3_register: !!(fl & 4), p25_register: !!(fl & 8),
       nxdn_register: !!(fl & 16), ysf_mode: YSF_MODES[r[1]] || "DN", ysf_wiresx_room: q.getUint32(4, true), ysf_wiresx_auto: !!(fl & 32) };
+  }
+  if (secs[SEC_THEME] && secs[SEC_THEME].length) { const t = decTheme(secs[SEC_THEME][0]); if (t) cp.theme = t; }   // before the journal
+  if (secs[SEC_M17] && secs[SEC_M17].length && secs[SEC_M17][0].length === 64) {
+    const r = secs[SEC_M17][0];
+    const st = Object.keys(M17_STATIONS).find((k) => M17_STATIONS[k] === r[11]);
+    const m = { src: cstr(r, 0, 9), meta: M17_META[r[9]] || "off", text: cstr(r, 12, 52), station: st || "other",
+      rx_hide_text: !!(r[10] & 1), rx_any_can: !!(r[10] & 2) };
+    if (!m17IsDefault(m)) cp.m17 = m;
   }
   useModel(cp);
   if (secs[SEC_STOCK] && STOCK) STOCK.decodeStock(secs[SEC_STOCK][0], cp);
@@ -644,6 +710,10 @@ export function validate(cp) {
     if (c.mode === "DSTAR") for (const nm of ["ur", "rpt1", "rpt2"])
       if (!/^[A-Z0-9/ ]{0,8}$/.test(c[nm] || "")) err(w, `${nm.toUpperCase()} ${pyr(c[nm])}: up to 8 of A-Z 0-9 / space`);
     if (c.mode === "YSF" && !(c.dgid >= 0 && c.dgid <= 99)) err(w, `DG-ID ${c.dgid} (0..99)`);
+    if (c.mode === "M17") {
+      if (!(c.m17_can >= 0 && c.m17_can <= 16)) err(w, `CAN ${c.m17_can} (0..15, 16 = any)`);
+      if (!/^[A-Z0-9 ./-]{0,9}$/.test(c.m17_dst || "")) err(w, `M17 destination ${pyr(c.m17_dst)}: up to 9 of A-Z 0-9 - / . space`);
+    }
     if (["DMR", "P25", "P25P2", "NXDN"].includes(c.mode)) {
       if (c.contact !== null && !(c.contact >= 0 && c.contact < cp.contacts.length)) err(w, `contact ${c.contact} does not exist`);
       if (c.tglist !== null && !(c.tglist >= 0 && c.tglist < cp.tglists.length)) err(w, `TG list ${c.tglist} does not exist`);
@@ -689,6 +759,13 @@ export function validate(cp) {
     if (t.type === "DMR_T3" && !(t.nac_cc >= 0 && t.nac_cc <= 15)) err(w, "colour code out of range");
     if ((t.type === "NXDN_C" || t.type === "NXDN_D") && !(t.nac_cc >= 0 && t.nac_cc <= 63)) err(w, "RAN out of range (0..63)");
     if (!((t.rfss ?? 0) >= 0 && (t.rfss ?? 0) <= 255) || !((t.site ?? 0) >= 0 && (t.site ?? 0) <= 255)) err(w, "RFSS / site 0..255");
+    if (t.type === "NXDN_D") {   // control channels = repeaters 1..n, rfss = Home Repeater, site = site code
+      if (t.control_channels.length > 30) err(w, "Type-D: more than 30 repeaters");
+      if (!((t.rfss ?? 0) >= 1 && (t.rfss ?? 0) <= Math.max(1, Math.min(30, t.control_channels.length))))
+        err(w, "Type-D: Home Repeater (RFSS field) must be 1..number of repeaters");
+      if ((t.site ?? 0) > 250) err(w, "Type-D: site code 0..250");
+    }
+    if (t.type === "NXDN_C" && t.control_channels.length > 16) warn(w, "Type-C: only the first 16 control channels are hunted");
     const bp = t.bandplan || [];
     if (new Set(bp.map((b) => b.iden)).size !== bp.length) err(w, "band plan identifiers repeat");
     for (const b of bp) {
@@ -718,6 +795,15 @@ export function validate(cp) {
   if (!(g.ysf_wiresx_room >= 0 && g.ysf_wiresx_room <= 99999)) err("digital", "Wires-X room 0..99999");
   if (!(g.dstar_gps_interval_s >= 0 && g.dstar_gps_interval_s <= 3600)) err("digital", "D-PRS interval 0..3600 s");
   if (g.dmr_t3_register || g.p25_register || g.nxdn_register) warn("digital", "registration needs TX; the cfw is receive-only on trunked systems today");
+  const m = Object.assign(m17Defaults(), cp.m17 || {}), msrc = m.src || "";
+  if (!/^[A-Z0-9 ./-]{0,9}$/.test(msrc) || msrc.trim() !== msrc) err("m17", `M17 source ${pyr(m.src)}: up to 9 of A-Z 0-9 - / . (no leading / trailing space)`);
+  if (!M17_META.includes(m.meta)) err("m17", `META ${pyr(m.meta)} (off, text, gnss)`);
+  if (m.text.length > 52 || /[^ -~]/.test(m.text)) err("m17", "META text: up to 52 printable ASCII characters");
+  if (!(m.station in M17_STATIONS)) err("m17", `GNSS station type ${pyr(m.station)} (${Object.keys(M17_STATIONS).join(", ")})`);
+  if (m.meta === "text" && !m.text) warn("m17", "META text selected but the text is empty: nothing is sent");
+  if (cp.theme) {
+    try { for (const m of themeColors(normalizeTheme(cp.theme)).warnings) warn("theme", m); } catch (e) { err("theme", e.message); }
+  }
   useModel(cp);
   if (STOCK_SCHEMA) {
     for (const t of Object.keys(STOCK_SCHEMA.tables)) {

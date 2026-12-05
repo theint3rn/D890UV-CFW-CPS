@@ -171,6 +171,7 @@ python3 cfw_cps.py export my.d8cp -o my.json         # also .yaml, .csv, .LST (s
 python3 cfw_cps.py import stock_export/export.LST -o my.d8cp   # stock CPS "Export All" set
 python3 cfw_cps.py diff a.d8cp b.json
 python3 cfw_cps.py info tcp:localhost:3470
+python3 cfw_cps.py theme --base '#2E8B57' --light --codeplug my.d8cp   # colour theme: palette, contrast fixes, store it
 make test        # unit tests (pytest), including the JS core vs the Python vectors
 make emu-test    # round trip against the cfw running in Renode
 # hand testing: front panel + CPS on one emulated radio (emu/webui.py --uart-socket)
@@ -190,7 +191,32 @@ The web CPS does:
 * channel table with per-mode fields;
 * zones, scan lists, TG lists, contacts, trunk systems and settings;
 * validation;
-* a diff dialog before writing, and read-back verification after.
+* a diff dialog before writing, and read-back verification after;
+* colour themes (page "Colour Theme", below).
+
+### Colour themes
+Page **cfw Digital Modes > Colour Theme**: tick "store a theme in the codeplug", pick a base colour and dark or light. The
+CPS generates all 25 UI colours (`cps/theme.py` = `web/js/theme.js`), keeps RX green / TX red / warning orange on their hues,
+and fixes every text / background pair below 4.5:1 (WCAG) on the RGB565 colours the panel shows; each fix and each weak
+manual colour is listed as a warning. Previews: main screen, a menu and a TX popup in the radio's own layout and font
+(D890UV 160x128, D168UV 128x160 portrait). The colour table shows each role, the panel colour after RGB565 (quantisation
+preview) and a manual colour picker per role ("auto" goes back to the generated one). "radio uses" picks what the radio shows
+after the write: these colours (Custom) or one of its built-in presets (Default, Dark, Light, High contrast). The theme is
+codeplug section 17 (docs/CODEPLUG.md "Theme") and goes out with the normal write; no reflash. On the radio: Settings > Theme.
+CLI: `cfw_cps.py theme --base #RRGGBB [--dark|--light] [--set ROLE=#RRGGBB] [--out t.json] [--codeplug CP --select S]`.
+Test: `node web/test/theme_page_test.mjs` (headless Chromium over CDP, no npm packages; screens/web_theme_*.png).
+
+### M17 options
+* **Per channel** (channel editor, M17): destination, CAN (16 = receive any) and **Vocoder**: auto / Codec 2 3200 (voice) or
+  Codec 2 1600 (voice+data, half the speech rate). CHEXT vocoder byte 9 / 10; CSV column `m17_voice` (3200 / 1600).
+* **Global** (page **cfw Digital Modes > D-STAR / YSF / M17 / Registration**): M17 source callsign (empty = radio callsign;
+  up to 9 characters, a suffix such as `/P` fits), META on TX (off / text / GNSS position from the GPS), META text (52
+  characters), GNSS station type, "do not show received META text", "receive any CAN". Codeplug section 18 (docs/CODEPLUG.md
+  "M17 settings"), written only when not default, so older codeplugs keep their bytes. JSON key `m17`.
+* No encryption option: not allowed on amateur bands.
+* Tests: vectors `m17`, `m17_d168`, `m17.csv` (Python = JS), `tests/test_codeplug.py` (record layout = firmware `cp_m17_t`),
+  `node web/test/m17_page_test.mjs` (headless page test, both models), `cfw/tools/m17_opts_test.py` (two radios in the
+  emulator, codeplugs from this CPS).
 
 Radio links are Web Serial (Chrome / Edge), the WebSocket bridge and an in-page demo radio. The JS core (`web/js/codeplug.js`, `importers.js`) is a port of `cps/`. The shared vectors in `tests/vectors` (`make vectors`) keep the two sides byte-identical: encode, decode, validation messages, diff lines, `.rdt` and CSV import.
 
@@ -206,7 +232,7 @@ Screens: `screens/web_*_demo.png` (synthetic codeplug), `screens/web_emu_after_w
 |---|---|
 | `.rdt` (AnyTone D878UV / D890UV CPS) | Channels, zones, scan lists, talkgroups / contacts, RX group lists, radio ID. The user database is counted, not imported. |
 | `.csv`, CHIRP layout | FM channels: duplex / offset / split, Tone / TSQL / DTCS / Cross, skip |
-| `.csv`, cfw layout | Every mode; columns as in `export x.csv` (`name, rx_mhz, tx_mhz, mode, bw, power, rx_tone, tx_tone, cc, slot, tg, contact, nac, wacn, sysid, ran, dgid, ur, rpt1, rpt2, trunk, scanlist, zone`; zones separated by `|`) |
+| `.csv`, cfw layout | Every mode; columns as in `export x.csv` (`name, rx_mhz, tx_mhz, mode, bw, power, rx_tone, tx_tone, cc, slot, tg, contact, nac, wacn, sysid, ran, dgid, ur, rpt1, rpt2, trunk, scanlist, zone, m17_can, m17_dst, m17_voice`; zones separated by `|`) |
 | `writes.bin` / raw D890UV memory image | Channels only, using the stock layout in `cfw/app/channels.c` |
 | `.d8cp`, `.json`, `.yaml` | A cfw codeplug |
 
@@ -292,6 +318,8 @@ cps/codeplug.py       model, binary format (reference encoder), JSON / YAML
 cps/validate.py       validation          cps/diff.py   diff before writing
 cps/import_rdt.py     AnyTone .rdt        cps/import_csv.py  CHIRP / cfw CSV (+ export)
 cps/import_nand.py    stock D890UV memory image (channels)
+cps/theme.py          colour themes: generator, presets, section 17 record (JS: web/js/theme.js, preview themeview.js)
+tools/gen_theme_presets.py  writes cfw/app/theme_presets.h (the radio's built-in presets) from cps/theme.py
 cps/link.py           protocol client, TCP / serial ports, safety checks
 cps/ops.py            read / write with validation, diff, confirm and verify
 web/                  web CPS (js/codeplug.js, importers.js, link.js, app.js; test/)
@@ -326,8 +354,8 @@ files made from your own radio package (see the emulator README). Flashing a rea
 ## License
 
 Copyright (C) 2026 theint3rn. Released under the GNU General Public License v3.0, see `LICENSE`.
-Files that carry their own notice keep it (in the CFW repositories, the IMBE vocoder tables/decoder derived from mbelib are under the ISC
-license, notice in those files).
+Files that carry their own notice keep it. In the CFW repositories: the IMBE vocoder tables/decoder derived from mbelib are under
+the ISC license (notice in those files), and the Codec 2 code in `voc/codec2` is under the GNU LGPL 2.1 (`voc/codec2/COPYING`).
 
 ## Web CPS online
 

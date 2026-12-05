@@ -221,6 +221,20 @@
    "ysf_mode": "DN",
    "wiresx": false,
    "vocoder": "auto"
+  },
+  {
+   "name": "M17 REF",
+   "rx_hz": 433475000,
+   "tx_hz": 433475000,
+   "mode": "M17",
+   "trunk": false,
+   "scan_skip": false,
+   "power": "high",
+   "scanlist": null,
+   "talkaround": false,
+   "m17_can": 3,
+   "m17_dst": "M17-M17 C",
+   "vocoder": "auto"
   }
  ],
  "zones": [
@@ -237,6 +251,7 @@
     7,
     8,
     9,
+    10,
     500,
     0
    ]
@@ -332,6 +347,25 @@
    "flags": 0,
    "rfss": 0,
    "site": 0,
+   "registration": false,
+   "phase2": false,
+   "bandplan": []
+  },
+  {
+   "name": "bad D",
+   "type": "NXDN_D",
+   "nac_cc": 0,
+   "wacn": 0,
+   "sysid": 0,
+   "tglist": null,
+   "control_channels": [
+    451000000
+   ],
+   "chan_step_hz": 12500,
+   "base_hz": 0,
+   "flags": 0,
+   "rfss": 5,
+   "site": 251,
    "registration": false,
    "phase2": false,
    "bandplan": []

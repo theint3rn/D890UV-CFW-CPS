@@ -62,6 +62,8 @@ The firmware accepts the codeplug only if all of these hold: the magic matches, 
 | 14 | D-STAR repeater / routing list | 48 | stored |
 | 15 | digital settings (D-PRS, YSF, registration) | 64 | stored |
 | 16 | user database (DMR / NX Digital Contact List), written to radios only | 24 | yes: caller callsign + name on RX (`stockcp.c`) |
+| 17 | colour theme (one record, only when the codeplug has a theme) | 64 | yes: UI colours (`cfw/app/theme.c`), see "Theme" |
+| 18 | M17 settings (one record, only when they differ from the defaults) | 64 | yes: `cfwcp_m17()` (`app/radio.c` -> `proto_m17.c`), see "M17 settings" |
 
 Sections are written in id order. The firmware ignores ids it does not know, so new sections can be added without a version bump. A layout change to an existing record does need a version bump.
 
@@ -98,7 +100,7 @@ Key functions are applied (cfw UI v0.3). Backlight level/timeout, key beep, key 
 | 0 | char[16] | name |
 | 16 | u32 | RX frequency, Hz |
 | 20 | u32 | TX frequency, Hz (0 = RX only) |
-| 24 | u8 | mode = `cfw_mode_t`: 0 FM, 1 DMR, 2 P25 (Phase 1), 3 P25P2, 4 D-STAR, 5 NXDN, 6 YSF |
+| 24 | u8 | mode = `cfw_mode_t`: 0 FM, 1 DMR, 2 P25 (Phase 1), 3 P25P2, 4 D-STAR, 5 NXDN, 6 YSF, 7 M17 |
 | 25 | u8 | flags: b0 25 kHz (FM only), b1 trunk (P25 control channel / DMR Tier III TSCC), b2 scan skip |
 | 26 | u8 | power: 0 low, 1 mid, 2 high, 3 turbo |
 | 27 | u8 | scan list index (`0xFF` none) |
@@ -120,12 +122,19 @@ Mode data (only the current mode's fields are written; all other bytes are 0):
 | 14 | | u16 system ID | | | |
 | 16 | | u32 WACN | | char[8] RPT2 | |
 
+M17 (mode 7): offset 0 u8 CAN (0..15, 16 = receive any; TX then uses 0), offset 1 char[9] destination callsign or
+reflector in the M17 alphabet (A-Z 0-9 `-` `/` `.` space, e.g. `M17-M17 C`), NUL padded; empty = BROADCAST (ALL).
+Source = the M17 source callsign of section 18, else the radio callsign. TX voice = the CHEXT vocoder byte: 0 auto or
+9 = Codec 2 3200 (stream type voice), 10 = Codec 2 1600 (stream type voice+data; the 64-bit data half is sent as zeros).
+RX plays both rates whatever the channel says. In the firmware the destination lives in the channel's D-STAR UR field and
+the CAN in the NXDN RAN field (`app/channels.h`).
+
 ### Channel digital extensions (section 11, 32 B)
 
 | Off | Type | Field |
 |---|---|---|
 | 0 | u16 | channel index |
-| 2 | u8 | vocoder: 0 auto, 1 AMBE+2, 2 AMBE+2 half-rate, 3 IMBE, 4 AMBE (D-STAR), 5 AMBE+2 EHR, 6 AMBE+2 EFR, 7 YSF V/D, 8 YSF VW (allowed per mode: DMR 0/1, P25 0/3, P25P2 0/2, NXDN 0/5/6, D-STAR 0/4, YSF 0/7/8) |
+| 2 | u8 | vocoder: 0 auto, 1 AMBE+2, 2 AMBE+2 half-rate, 3 IMBE, 4 AMBE (D-STAR), 5 AMBE+2 EHR, 6 AMBE+2 EFR, 7 YSF V/D, 8 YSF VW, 9 Codec 2 3200, 10 Codec 2 1600 (allowed per mode: DMR 0/1, P25 0/3, P25P2 0/2, NXDN 0/5/6, D-STAR 0/4, YSF 0/7/8, M17 0/9/10; only M17 changes TX with it, firmware `CH_VOC_C2_*`) |
 | 3 | u8 | flags: b0 talkaround (simplex on the RX frequency; also the stock "Talk Around(Simplex)" column), b1 YSF Wires-X, b2 DMR TDMA direct (dual-capacity simplex: TS1/TS2 direct syncs, slot from the channel; off = normal DMR direct with MS syncs) |
 | 4 | u8 | encryption key index (0xFF none; the key kind must match the mode) |
 | 5 | u8 | NXDN rate: 0 NXDN48 (4800 bit/s), 1 NXDN96 |
@@ -178,7 +187,8 @@ writes settings changed in its radio menu there, so the CPS can read them back:
 * `0xEE` marks the start; the firmware rewrites everything from the marker on (only the flash page(s) holding it).
 * Edits use the normal entry format. Tables: 21 = stock OptionalSetting (value text as in the stock CSV; the last entry
   of a cell wins, as for every entry), `0xE0` = cfw settings record (col 0..5 = key slot P1, P2, PF1, PF2, PF3, PF3 long,
-  value = key function number; col 6 = encryption 0/1 -> flags b4; col 7 = SMS format 0 cfw / 1 M-SMS -> flags b5; col 10 = battery display 0 icon / 1 percent -> flags b6),
+  value = key function number; col 6 = encryption 0/1 -> flags b4; col 7 = SMS format 0 cfw / 1 M-SMS -> flags b5; col 10 = battery display 0 icon / 1 percent -> flags b6;
+  col 11 = colour theme picked in the radio, 0 custom / 1 default / 2 dark / 3 light / 4 high contrast -> theme record `select`),
   `0xE2` = cfw channel field (col 0 = TX power 0..3, row = channel index).
 * `0xEF`, length 4: four bytes chosen so that the CRC-32 of the whole blob still equals the CRC in the header (the
   header page is never rewritten). Readers skip `0xE0..0xEF` entries they do not apply.
@@ -191,6 +201,53 @@ writes settings changed in its radio menu there, so the CPS can read them back:
   the codeplug is invalid or still the same generation/CRC; a stale record (older codeplug) is dropped. So journal writes
   need `total_len <= size - 24 KB` (else the radio keeps its edits in its settings blob); a CPS write may still use the
   whole region. Emulator test: `cfw/tools/powercut_test.py` stops the CPU at every erase / 1 KB program step.
+
+### Theme (section 17, 64 B)
+
+One record. The CPS writes it only when the codeplug has a theme (`cps/theme.py`, web CPS page "Colour Theme",
+`cfw_cps.py theme`); without it the radio uses its default colours or the preset picked in Settings > Theme.
+
+| Off | Type | Field |
+|---|---|---|
+| 0 | u16 | version, 1 |
+| 2 | u8 | number of colours, 25 |
+| 3 | u8 | flags: b0 light theme, b1 has manual colours (informational) |
+| 4 | u32 | base colour 0x00RRGGBB the theme was generated from (informational) |
+| 8 | u16[25] | colours, RGB565, in role order (below) |
+| 58 | u8 | select: the theme the radio uses after this write, 0 custom (these colours), 1 default, 2 dark, 3 light, 4 high contrast |
+| 59 | u8 | 0 |
+| 60 | u32 | CRC-32 (IEEE, zlib) of bytes 0..59 |
+
+Roles (`gfx/gfx.h` `TH_*`, `cps/theme.py` `ROLES`; default = the cfw colours before themes): 0 bg, 1 text, 2 dim, 3 accent,
+4 value, 5 header, 6 title, 7 header_text, 8 bar, 9 bar_text, 10 hl, 11 hl_text, 12 rx, 13 tx, 14 warn, 15 mode_ok,
+16 mode_part, 17 mode_no, 18 badge_off, 19 badge_text, 20 tx_text, 21 icon, 22 icon_off, 23 popup, 24 line.
+A record with a wrong version, count or CRC is ignored: the radio draws the default theme (`select` other than custom still
+works, it picks a built-in preset). The radio's own choice (Settings > Theme) goes to the journal (`0xE0` col 11) and wins.
+
+Generator (`cps/theme.py` = `web/js/theme.js`, tests/vectors/themes.json): HSL from the base colour; dark or light plan per
+role; RX green 125 deg, TX red 0 deg, warning orange 30 deg are hue-locked (only lightness may move); every text /
+background pair of `PAIRS` is checked on the RGB565 colours as the panel shows them and the foreground lightness moved until
+the WCAG contrast is >= 4.5:1 (text on badges / the highlight: black or white, then the background moved); each fix is a
+warning. Manual colours (`theme.overrides`) are kept as given (after RGB565) and only warned about. Status-bar texts drawn
+with the generic roles on the header are warned below 3:1.
+
+### M17 settings (section 18, 64 B)
+
+One record (`cp_m17_t`, `app/cfwcp.h`). The CPS writes it only when the M17 settings differ from the defaults (JSON key
+`m17`, web CPS page "D-STAR / YSF / M17 / Registration", Python `Codeplug.m17` = `M17Settings`). Absent or all zero =
+the behaviour before this section existed: source = radio callsign, no META, received META text shown, channel CAN used.
+
+| Offset | Type | Field |
+|---|---|---|
+| 0 | char[9] | M17 source callsign, up to 9 of A-Z 0-9 `-` `/` `.` (a suffix such as `N0CALL/P` fits); NUL padded; empty = radio callsign |
+| 9 | u8 | TX META: 0 off, 1 text, 2 GNSS (position from the radio's GPS, refreshed once a second; nothing valid is sent without a fix) |
+| 10 | u8 | flags: b0 do not show received META text, b1 receive any CAN (the channel CAN is then used for TX only) |
+| 11 | u8 | GNSS station type (spec META GNSS): 0 fixed, 1 mobile, 2 handheld (CPS default), 15 other |
+| 12 | char[52] | META text (printable ASCII, 4 blocks of 13), NUL padded; not NUL ended when 52 long |
+
+META text is sent unencrypted in the LSF / LICH (rotating over its blocks, one per superframe). GNSS META: data source
+15 (other), validity position + altitude + velocity, no radius (the GPS driver keeps no HDOP). Encryption is not offered
+(not allowed on amateur bands; the firmware sends encryption type 0 only). An unknown META value is treated as off.
 
 ### Stock CPS data (section 10)
 
@@ -318,27 +375,33 @@ entries, like the Settings page.
 | Off | Type | Field |
 |---|---|---|
 | 0 | char[16] | name |
-| 16 | u8 | type: 1 P25, 2 DMR Tier III |
+| 16 | u8 | type: 1 P25, 2 DMR Tier III, 3 NXDN Type-C, 4 NXDN Type-D |
 | 17 | u8 | flags (0) |
-| 18 | u16 | P25 NAC / DMR colour code (0 = use the channel's) |
+| 18 | u16 | P25 NAC / DMR colour code / NXDN RAN (0 = use the channel's) |
 | 20 | u32 | WACN (P25) |
 | 24 | u16 | system ID (P25) |
 | 26 | u16 | TG priority list (TG list index) |
-| 28 | u32 | first control channel (index into pool32) |
-| 32 | u16 | number of control channels |
-| 34 | u16 | (rfss << 8) \| site |
-| 36 | u32 | Tier III channel step, Hz (f(lpcn) = base + (lpcn − 1) × step) |
-| 40 | u32 | Tier III LPCN 1 frequency, Hz (0 = the first control channel) |
+| 28 | u32 | first control channel (index into pool32); NXDN Type-D: repeater 1 |
+| 32 | u16 | number of control channels (NXDN Type-D: repeaters, ≤ 30) |
+| 34 | u16 | (rfss << 8) \| site; NXDN Type-D: Home Repeater 1..n << 8 \| site code (0 = any) |
+| 36 | u32 | Tier III / NXDN channel step, Hz (f(n) = base + (n − 1) × step; NXDN 0 = 6.25 / 12.5 kHz by rate) |
+| 40 | u32 | Tier III LPCN 1 / NXDN channel 1 frequency, Hz (0 = the first control channel) |
 | 44 | u32 | flags2: b0 registration, b1 P25 Phase 2 TDMA |
 
-Types: 1 P25, 2 DMR Tier III, 3 NXDN Type-C, 4 NXDN Type-D (nac_cc = RAN for NXDN).
+Types: 1 P25, 2 DMR Tier III, 3 NXDN Type-C, 4 NXDN Type-D (nac_cc = RAN for NXDN). A band plan (section 13) of an
+NXDN system overrides the step: channel n = base + n × spacing. Registration (flags2 b0) is used by NXDN Type-C only
+(it transmits without PTT). The stock CPS has no NXDN trunking fields (stock radios are NXDN conventional only).
 
 ## Limits and validation (`cps/validate.py`)
 
 * Total size ≤ 128 KB, which is about 1 900 channels with a few lists. Firmware limit: 4 000 channels.
 * RX in 136–174 or 400–480 MHz (the cfw's `freq_in_band`). TX is 0 or in band.
 * DMR: CC 0–15, slot 1/2, TG ≤ 16 776 415. P25: NAC ≤ 0xFFF, TG ≤ 65 535, WACN 20 bit, system ID 12 bit. NXDN: RAN 0–63, group ≤ 65 535. D-STAR: calls of up to 8 characters from A–Z 0–9 / space. YSF: DG-ID 0–99.
-* Consistency: 25 kHz and tones on FM only; the trunk flag on DMR / P25 / P25P2 only; a trunk system's type must match the channel mode; every reference (scan list, contact, TG list, trunk system, zone / scan list / TG list members, start channel) must exist.
+* Consistency: 25 kHz and tones on FM only; the trunk flag on DMR / P25 / P25P2 / NXDN only; NXDN Type-D: Home Repeater
+  1..number of repeaters (≤ 30), site code ≤ 250; a trunk system's type must match the channel mode; every reference (scan list, contact, TG list, trunk system, zone / scan list / TG list members, start channel) must exist.
+* M17: CAN 0–16, destination and source up to 9 of A–Z 0–9 - / . (source without leading / trailing space), META
+  text up to 52 printable ASCII characters, META off / text / gnss, station fixed / mobile / handheld / other
+  (warning: META text selected with an empty text).
 * Errors block a write. Warnings (non-standard CTCSS, missing Phase 2 WACN, duplicate members, size > 90 %) do not.
 
 ## JSON / YAML export

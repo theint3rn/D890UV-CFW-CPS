@@ -221,6 +221,20 @@
    "ysf_mode": "DN",
    "wiresx": false,
    "vocoder": "auto"
+  },
+  {
+   "name": "M17 REF",
+   "rx_hz": 433475000,
+   "tx_hz": 433475000,
+   "mode": "M17",
+   "trunk": false,
+   "scan_skip": false,
+   "power": "high",
+   "scanlist": null,
+   "talkaround": false,
+   "m17_can": 3,
+   "m17_dst": "M17-M17 C",
+   "vocoder": "auto"
   }
  ],
  "zones": [
@@ -236,7 +250,8 @@
     6,
     7,
     8,
-    9
+    9,
+    10
    ]
   },
   {

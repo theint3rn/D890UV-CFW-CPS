@@ -211,7 +211,8 @@ export function importRdt(bytes, digitalAs = "DMR") {
 // ------------------------------------------------------------------ CSV
 
 export const CFW_COLUMNS = ["name", "rx_mhz", "tx_mhz", "mode", "bw", "power", "rx_tone", "tx_tone", "cc", "slot", "tg", "contact",
-  "nac", "wacn", "sysid", "ran", "dgid", "ur", "rpt1", "rpt2", "trunk", "scanlist", "zone"];
+  "nac", "wacn", "sysid", "ran", "dgid", "ur", "rpt1", "rpt2", "trunk", "scanlist", "zone", "m17_can", "m17_dst",
+  "m17_voice"];   // m17_voice: Codec 2 rate 3200 / 1600 ("" = auto = 3200)
 
 export function parseCsv(text) {
   text = text.replace(/^﻿/, "");
@@ -292,6 +293,8 @@ export function readCfwCsv(text) {
       const ct = (r.contact || "").trim(); c.contact = ct ? parseInt(ct, 10) - 1 : null;
       c.nac = pint(r.nac, 0x293); c.wacn = pint(r.wacn, 0); c.sysid = pint(r.sysid, 0); c.ran = pint(r.ran, 0); c.dgid = pint(r.dgid, 0);
       for (const k of ["ur", "rpt1", "rpt2"]) c[k] = (r[k] || "").trim().toUpperCase().slice(0, 8);
+      c.m17_can = pint(r.m17_can, 0); c.m17_dst = (r.m17_dst || "").trim().toUpperCase().slice(0, 9);
+      { const mv = (r.m17_voice || "").trim(); if (c.mode === "M17" && (mv === "3200" || mv === "1600")) c.vocoder = "Codec 2 " + mv; }
       c.trunk = ["1", "y", "yes", "true"].includes((r.trunk || "").trim().toLowerCase());
       const sl = (r.scanlist || "").trim(); c.scanlist = sl ? parseInt(sl, 10) - 1 : null;
       if (mode === "P25") c.slot = 0;
@@ -306,7 +309,7 @@ export function readCfwCsv(text) {
 
 const modeKeys = (m) => ({ FM: [], DMR: ["cc", "slot", "tg", "contact", "tglist", "trunksys"],
   P25: ["nac", "tg", "contact", "tglist", "trunksys", "wacn", "sysid"], P25P2: ["nac", "slot", "tg", "contact", "tglist", "trunksys", "wacn", "sysid"],
-  NXDN: ["ran", "tg", "contact", "tglist"], DSTAR: ["ur", "rpt1", "rpt2"], YSF: ["dgid"] })[m];
+  NXDN: ["ran", "tg", "contact", "tglist"], DSTAR: ["ur", "rpt1", "rpt2"], YSF: ["dgid"], M17: ["m17_can", "m17_dst", "vocoder"] })[m];
 
 export function importCsv(text, cp = null) {
   const kind = sniffCsv(text);
@@ -336,7 +339,9 @@ export function exportCsv(cp) {
       d && c.contact !== null ? c.contact + 1 : "", p25 ? "0x" + c.nac.toString(16).toUpperCase() : "",
       p25 && c.wacn ? "0x" + c.wacn.toString(16).toUpperCase() : "", p25 && c.sysid ? "0x" + c.sysid.toString(16).toUpperCase() : "",
       c.mode === "NXDN" ? c.ran : "", c.mode === "YSF" ? c.dgid : "", c.mode === "DSTAR" ? c.ur : "", c.mode === "DSTAR" ? c.rpt1 : "",
-      c.mode === "DSTAR" ? c.rpt2 : "", c.trunk ? "1" : "", c.scanlist !== null ? c.scanlist + 1 : "", (inzone.get(i) || []).join("|")]
+      c.mode === "DSTAR" ? c.rpt2 : "", c.trunk ? "1" : "", c.scanlist !== null ? c.scanlist + 1 : "", (inzone.get(i) || []).join("|"),
+      c.mode === "M17" ? c.m17_can : "", c.mode === "M17" ? c.m17_dst : "",
+      c.mode === "M17" && c.vocoder.startsWith("Codec 2 ") ? c.vocoder.slice(8) : ""]
       .map(csvq).join(","));
   });
   return lines.join("\n") + "\n";

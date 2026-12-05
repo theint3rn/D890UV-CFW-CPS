@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from . import codeplug as C
 
 BANDS = [(136000000, 174000000), (400000000, 480000000)]     # cfw freq_in_band() (channels.c)
+M17_CALL = re.compile(r"^[A-Z0-9 ./-]{0,9}$")   # M17 base-40 alphabet (spec appendix)
 DSTAR_CALL = re.compile(r"^[A-Z0-9/ ]{0,8}$")
 
 
@@ -157,6 +158,11 @@ def validate(cp):
                     err(w, "%s %r: up to 8 of A-Z 0-9 / space" % (nm.upper(), getattr(c, nm)))
         if c.mode == "YSF" and not 0 <= c.dgid <= 99:
             err(w, "DG-ID %d (0..99)" % c.dgid)
+        if c.mode == "M17":
+            if not 0 <= c.m17_can <= 16:
+                err(w, "CAN %d (0..15, 16 = any)" % c.m17_can)
+            if not M17_CALL.match(c.m17_dst or ""):
+                err(w, "M17 destination %r: up to 9 of A-Z 0-9 - / . space" % c.m17_dst)
         if c.mode in ("DMR", "P25", "P25P2", "NXDN"):
             if c.contact is not None and not 0 <= c.contact < len(cp.contacts):
                 err(w, "contact %d does not exist" % c.contact)
@@ -222,6 +228,15 @@ def validate(cp):
             err(w, "RAN out of range (0..63)")
         if not 0 <= t.rfss <= 255 or not 0 <= t.site <= 255:
             err(w, "RFSS / site 0..255")
+        if t.type == "NXDN_D":               # control channels = repeaters 1..n, rfss = Home Repeater, site = site code
+            if len(t.control_channels) > 30:
+                err(w, "Type-D: more than 30 repeaters")
+            if not 1 <= t.rfss <= max(1, min(30, len(t.control_channels))):
+                err(w, "Type-D: Home Repeater (RFSS field) must be 1..number of repeaters")
+            if t.site > 250:
+                err(w, "Type-D: site code 0..250")
+        if t.type == "NXDN_C" and len(t.control_channels) > 16:
+            warn(w, "Type-C: only the first 16 control channels are hunted")
         idens = [b.iden for b in t.bandplan]
         if len(set(idens)) != len(idens):
             err(w, "band plan identifiers repeat")
@@ -265,6 +280,23 @@ def validate(cp):
         err("digital", "D-PRS interval 0..3600 s")
     if g.dmr_t3_register or g.p25_register or g.nxdn_register:
         warn("digital", "registration needs TX; the cfw is receive-only on trunked systems today")
+    m = cp.m17
+    if not M17_CALL.match(m.src or "") or (m.src or "").strip() != (m.src or ""):
+        err("m17", "M17 source %r: up to 9 of A-Z 0-9 - / . (no leading / trailing space)" % m.src)
+    if m.meta not in C.M17_META:
+        err("m17", "META %r (off, text, gnss)" % m.meta)
+    if len(m.text) > 52 or any(not " " <= ch <= "~" for ch in m.text):
+        err("m17", "META text: up to 52 printable ASCII characters")
+    if m.station not in C.M17_STATIONS:
+        err("m17", "GNSS station type %r (%s)" % (m.station, ", ".join(C.M17_STATIONS)))
+    if m.meta == "text" and not m.text:
+        warn("m17", "META text selected but the text is empty: nothing is sent")
+    if cp.theme is not None:
+        try:
+            for m in cp.theme.normalize().colors()[1]:
+                warn("theme", m)
+        except (ValueError, C.CodeplugError) as e:
+            err("theme", str(e))
     from . import stock as ST
     ST.use(cp.model)
     for t in ST.RECORD:
