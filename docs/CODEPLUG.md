@@ -64,6 +64,7 @@ The firmware accepts the codeplug only if all of these hold: the magic matches, 
 | 16 | user database (DMR / NX Digital Contact List), written to radios only | 24 | yes: caller callsign + name on RX (`stockcp.c`) |
 | 17 | colour theme (one record, only when the codeplug has a theme) | 64 | yes: UI colours (`cfw/app/theme.c`), see "Theme" |
 | 18 | M17 settings (one record, only when they differ from the defaults) | 64 | yes: `cfwcp_m17()` (`app/radio.c` -> `proto_m17.c`), see "M17 settings" |
+| 19 | POCSAG pager settings (one record, only when they differ from the defaults) | 328 | yes: `cfwcp_apply_pager()` -> `pager_cfg_set()` (`app/pager.c`), see "Pager settings" |
 
 Sections are written in id order. The firmware ignores ids it does not know, so new sections can be added without a version bump. A layout change to an existing record does need a version bump.
 
@@ -135,7 +136,7 @@ the CAN in the NXDN RAN field (`app/channels.h`).
 |---|---|---|
 | 0 | u16 | channel index |
 | 2 | u8 | vocoder: 0 auto, 1 AMBE+2, 2 AMBE+2 half-rate, 3 IMBE, 4 AMBE (D-STAR), 5 AMBE+2 EHR, 6 AMBE+2 EFR, 7 YSF V/D, 8 YSF VW, 9 Codec 2 3200, 10 Codec 2 1600 (allowed per mode: DMR 0/1, P25 0/3, P25P2 0/2, NXDN 0/5/6, D-STAR 0/4, YSF 0/7/8, M17 0/9/10; only M17 changes TX with it, firmware `CH_VOC_C2_*`) |
-| 3 | u8 | flags: b0 talkaround (simplex on the RX frequency; also the stock "Talk Around(Simplex)" column), b1 YSF Wires-X, b2 DMR TDMA direct (dual-capacity simplex: TS1/TS2 direct syncs, slot from the channel; off = normal DMR direct with MS syncs) |
+| 3 | u8 | flags: b0 talkaround (simplex on the RX frequency; also the stock "Talk Around(Simplex)" column), b1 YSF Wires-X, b2 DMR TDMA direct (dual-capacity simplex: TS1/TS2 direct syncs, slot from the channel; off = normal DMR direct with MS syncs), b3 pager (FM channel only: POCSAG pager receive, RX only, forces 25 kHz, audio muted, squelch ignored; cfw/docs/POCSAG.md; CPS: channel option "Pager channel", JSON `pager`, CSV column `pager`; the CPS sets 25 kHz on such a channel and warns when a TX frequency is set) |
 | 4 | u8 | encryption key index (0xFF none; the key kind must match the mode) |
 | 5 | u8 | NXDN rate: 0 NXDN48 (4800 bit/s), 1 NXDN96 |
 | 6 | u8 | YSF TX DG-ID (0xFF = same as the RX DG-ID) |
@@ -248,6 +249,37 @@ the behaviour before this section existed: source = radio callsign, no META, rec
 META text is sent unencrypted in the LSF / LICH (rotating over its blocks, one per superframe). GNSS META: data source
 15 (other), validity position + altitude + velocity, no radius (the GPS driver keeps no HDOP). Encryption is not offered
 (not allowed on amateur bands; the firmware sends encryption type 0 only). An unknown META value is treated as off.
+
+### Pager settings (section 19, 328 B)
+
+One record (`cp_pager_t`, `app/cfwcp.h`), POCSAG receive (cfw/docs/POCSAG.md). The CPS writes it only when the settings
+differ from the defaults (JSON key `pager`, web CPS page "Pager (POCSAG)", Python `Codeplug.pager` = `PagerSettings`,
+`cfw_cps.py pager`). Absent, or a version the firmware does not know = defaults: every message shown, polarity auto,
+no RICs.
+
+| Offset | Type | Field |
+|---|---|---|
+| 0 | u8 | layout version, 1 (another value: the firmware and the CPS use the defaults) |
+| 1 | u8 | show: 0 all messages on the channel, 1 only messages to a listed RIC with a listed function |
+| 2 | u8 | polarity: 0 auto (any), 1 normal only, 2 inverted only (a filter: the decoder always finds both by the sync word) |
+| 3 | u8 | number of RICs used, 0..16 (entries after it are zero) |
+| 4 | 4 B | 0 |
+| 8 | 16 x 20 B | RIC entries |
+
+RIC entry (20 B):
+
+| Offset | Type | Field |
+|---|---|---|
+| 0 | u32 | RIC (capcode), 0..2097151 (21 bits; upper bits 0). RIC 0..7 with function 0 is the all-zero codeword, which the decoder ignores (CPS warning) |
+| 4 | u8 | function mask: bit n = function n (0..3, also called A..D); 0 = all functions (same as 15) |
+| 5 | u8 | alert: 0 none, 1..5 popup + backlight + stock alert tone pattern n (`sig_alert`); the firmware takes > 5 as 1 |
+| 6 | char[12] | name, printable ASCII, NUL padded; not NUL ended when 12 long |
+| 18 | u16 | 0 |
+
+RIC list CSV (`cfw_cps.py pager FILE --import / --export`, web CPS Pager page): columns `ric,name,functions,alert`;
+`functions` = the function digits `0123` (letters `ABCD` and `all` also read; empty = all = 15, `-` = mask 0, which the
+radio also takes as all), `alert` 0..5 (`yes` / `on` / `true` = 1, `no` / `off` / `false` = 0; empty = 1). Extra columns
+are ignored. The firmware copies the record into `pager_cfg_t` (`app/pager.h`) at boot and after each codeplug write.
 
 ### Stock CPS data (section 10)
 

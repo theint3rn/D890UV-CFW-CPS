@@ -48,6 +48,15 @@ SEC_THEME = 17          # colour theme record (cps/theme.py), one 64-byte record
 SEC_M17 = 18            # M17 settings, one 64-byte record; only written when cp.m17 differs from the defaults
 M17_META = ["off", "text", "gnss"]
 M17_STATIONS = {"fixed": 0, "mobile": 1, "handheld": 2, "other": 15}   # spec META GNSS station type
+SEC_PAGER = 19          # POCSAG pager settings, one 328-byte record; only written when cp.pager differs from the defaults
+PAGER_REC = 328         # u8 version, u8 show, u8 polarity, u8 nric, 4 B 0, 16 x RIC entry (20 B)
+PAGER_VERSION = 1
+PAGER_MAX_RICS = 16
+PAGER_RIC_MAX = 0x1FFFFF            # 21-bit capcode
+PAGER_NAME_LEN = 12
+PAGER_SHOW = ["all", "listed"]      # all messages / only the listed RICs
+PAGER_POLARITY = ["auto", "normal", "inverted"]
+PAGER_ALERTS = 5                    # alert tone patterns 1..5 (stock AlertTone)
 USER_REC = 24           # u32 key = mode << 24 | id (sorted), char[8] callsign, char[12] name
 USER_MODES = {"DMR": 1, "NXDN": 5}
 JOURNAL_RESERVE = 24 * 1024   # the firmware's journal redo copy needs total_len <= region - 24 KB (CODEPLUG.md)
@@ -149,12 +158,13 @@ class Channel:
     ysf_mode: str = "DN"             # YSF_MODES
     wiresx: bool = False             # YSF Wires-X
     tdma_direct: bool = False        # DMR: TDMA direct (dual-capacity simplex, TS1/TS2 syncs); off = normal direct
+    pager: bool = False              # FM: POCSAG pager channel (RX only, 25 kHz, audio muted; CHEXT flags b3)
     dstar_rpt: int = None            # index into dstar_rpts (D-STAR repeater / routing entry)
     stock: dict = field(default_factory=dict)       # stock CPS columns cfw does not model (only non-defaults)
 
 
 MODE_FIELDS = {
-    "FM": [],
+    "FM": ["pager"],
     "DMR": ["cc", "slot", "tg", "contact", "tglist", "trunksys", "vocoder", "key", "tdma_direct"],
     "P25": ["nac", "tg", "contact", "tglist", "trunksys", "wacn", "sysid", "vocoder", "key"],
     "P25P2": ["nac", "slot", "tg", "contact", "tglist", "trunksys", "wacn", "sysid", "vocoder", "key"],
@@ -164,7 +174,8 @@ MODE_FIELDS = {
     "M17": ["m17_can", "m17_dst", "vocoder"],
 }
 EXT_DEFAULTS = {"talkaround": False, "vocoder": "auto", "key": None, "nxdn_rate": 4800, "dgid_tx": None, "ysf_mode": "DN",
-                "wiresx": False, "dstar_rpt": None, "tdma_direct": False}
+                "wiresx": False, "dstar_rpt": None, "tdma_direct": False,
+                "pager": False}
 FM_FIELDS = ["wide", "rx_tone", "tx_tone"]
 COMMON_FIELDS = ["name", "rx_hz", "tx_hz", "mode", "trunk", "scan_skip", "power", "scanlist", "talkaround", "stock"]
 
@@ -194,6 +205,8 @@ def normalize_channel(c):
         c.slot = 1
     if c.mode == "P25":
         c.slot = 0
+    if c.mode == "FM" and c.pager:
+        c.wide = True                   # the radio forces 25 kHz on a pager channel
     return c
 
 
@@ -306,6 +319,21 @@ class M17Settings:
 
 
 @dataclass
+class PagerRic:
+    ric: int = 0                     # 21-bit capcode 0..2097151
+    name: str = ""                   # up to 12 printable ASCII characters
+    funcs: int = 0xF                 # function mask: bit n = function n (0..3, "A".."D"); 0 = all (radio)
+    alert: int = 1                   # 0 no alert, 1..5 popup + backlight + stock alert tone pattern n (sig_alert)
+
+
+@dataclass
+class PagerSettings:
+    show: str = "all"                # PAGER_SHOW: every message on the channel / only the listed RICs
+    polarity: str = "auto"           # PAGER_POLARITY: auto (sync word decides), normal, inverted
+    rics: list = field(default_factory=list)    # PagerRic, up to 16
+
+
+@dataclass
 class Codeplug:
     settings: Settings = field(default_factory=Settings)
     channels: list = field(default_factory=list)
@@ -323,6 +351,7 @@ class Codeplug:
     model: str = "D890UV"                           # radio model (MODELS); selects the stock CPS schema
     theme: "Theme" = None                           # colour theme (codeplug section 17); None = no record (radio default)
     m17: M17Settings = field(default_factory=M17Settings)   # M17 settings (section 18, written when not default)
+    pager: PagerSettings = field(default_factory=PagerSettings)   # POCSAG pager (section 19, written when not default)
 
     def normalize(self):
         for c in self.channels:
@@ -500,7 +529,7 @@ def _ext_of(c):
     if all(getattr(c, k) == v for k, v in EXT_DEFAULTS.items()):
         return None
     voc = VOCODERS.index(c.vocoder) if c.vocoder in VOCODERS else 0
-    flags = (1 if c.talkaround else 0) | (2 if c.wiresx else 0) | (4 if c.tdma_direct else 0)
+    flags = (1 if c.talkaround else 0) | (2 if c.wiresx else 0) | (4 if c.tdma_direct else 0) | (8 if c.pager else 0)
     return struct.pack("<BBBBBBH", voc, flags, NONE8 if c.key is None else c.key, 1 if c.nxdn_rate == 9600 else 0,
                        NONE8 if c.dgid_tx is None else c.dgid_tx, YSF_MODES.index(c.ysf_mode), _ref16(c.dstar_rpt))
 
@@ -533,6 +562,28 @@ def _dec_m17(b):
     names = {v: k for k, v in M17_STATIONS.items()}
     return M17Settings(_us(b[0:9]), M17_META[meta] if meta < len(M17_META) else "off", _us(b[12:64]),
                        names.get(st, "other"), bool(flags & 1), bool(flags & 2))
+
+
+def _enc_pager(p):
+    rics = p.rics[:PAGER_MAX_RICS]
+    b = struct.pack("<BBBB4x", PAGER_VERSION, PAGER_SHOW.index(p.show), PAGER_POLARITY.index(p.polarity), len(rics))
+    for r in rics:
+        b += struct.pack("<IBB", r.ric & PAGER_RIC_MAX, r.funcs & 0xF, r.alert & 0xFF) + _s(r.name, PAGER_NAME_LEN) + b"\0\0"
+    return b.ljust(PAGER_REC, b"\0")
+
+
+def _dec_pager(b):
+    """section 19 record -> PagerSettings (None for another layout version: the radio then uses its defaults)"""
+    if len(b) != PAGER_REC or b[0] != PAGER_VERSION:
+        return None
+    show, pol, n = b[1], b[2], min(b[3], PAGER_MAX_RICS)
+    p = PagerSettings(PAGER_SHOW[show] if show < len(PAGER_SHOW) else "all",
+                      PAGER_POLARITY[pol] if pol < len(PAGER_POLARITY) else "auto")
+    for k in range(n):
+        o = 8 + 20 * k
+        ric, fm, al = struct.unpack_from("<IBB", b, o)
+        p.rics.append(PagerRic(ric & PAGER_RIC_MAX, _us(b[o + 6:o + 6 + PAGER_NAME_LEN]), fm & 0xF, al))
+    return p
 
 
 def encode(cp, for_radio=True):
@@ -599,6 +650,10 @@ def encode(cp, for_radio=True):
     if m17 != M17Settings():
         order.append(SEC_M17)
         recs[SEC_M17] = [_enc_m17(m17)]
+    pg = getattr(cp, "pager", None) or PagerSettings()
+    if pg != PagerSettings():
+        order.append(SEC_PAGER)
+        recs[SEC_PAGER] = [_enc_pager(pg)]
     if stock_b:
         order.append(SEC_STOCK)
         recs[SEC_STOCK] = [stock_b]
@@ -628,6 +683,8 @@ def encode(cp, for_radio=True):
             dirent += struct.pack("<HHIII", sid, USER_REC, len(recs[sid]), off + len(body), 0)
         elif sid in (SEC_THEME, SEC_M17):
             dirent += struct.pack("<HHIII", sid, 64, 1, off + len(body), 0)
+        elif sid == SEC_PAGER:
+            dirent += struct.pack("<HHIII", sid, PAGER_REC, 1, off + len(body), 0)
         else:
             dirent += struct.pack("<HHIII", sid, REC_SIZE[sid], len(recs[sid]), off + len(body), 0)
         body += data + b"\0" * (-len(data) % 4)
@@ -745,6 +802,7 @@ def decode(b):
             c = cp.channels[i]
             c.vocoder = VOCODERS[voc] if voc < len(VOCODERS) else "auto"
             c.talkaround, c.wiresx, c.tdma_direct = bool(flags & 1), bool(flags & 2), bool(flags & 4)
+            c.pager = bool(flags & 8) and c.mode == "FM"
             c.key = None if key == NONE8 else key
             c.nxdn_rate = 9600 if rate else 4800
             c.dgid_tx = None if dtx == NONE8 else dtx
@@ -763,6 +821,8 @@ def decode(b):
         cp.theme = _dec_theme(secs[SEC_THEME][0])
     if secs.get(SEC_M17) and len(secs[SEC_M17][0]) == 64:
         cp.m17 = _dec_m17(secs[SEC_M17][0])
+    if secs.get(SEC_PAGER):
+        cp.pager = _dec_pager(secs[SEC_PAGER][0]) or PagerSettings()
     from . import stock as ST
     ST.use(cp.model)
     if secs.get(SEC_STOCK):
@@ -837,6 +897,8 @@ def to_dict(cp):
         d["theme"] = asdict(cp.theme)
     if cp.m17 != M17Settings():
         d["m17"] = asdict(cp.m17)
+    if cp.pager != PagerSettings():
+        d["pager"] = asdict(cp.pager)
     return d
 
 
@@ -878,6 +940,9 @@ def from_dict(d):
     if d.get("theme") is not None:
         cp.theme = _mk(Theme, d["theme"]).normalize()
     cp.m17 = _mk(M17Settings, d.get("m17") or {})
+    pd = dict(d.get("pager") or {})
+    pd["rics"] = [_mk(PagerRic, r) for r in pd.get("rics", [])]
+    cp.pager = _mk(PagerSettings, pd)
     from . import stock as ST
     ST.use(cp.model)
     return cp

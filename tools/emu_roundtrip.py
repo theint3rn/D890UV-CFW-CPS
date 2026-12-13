@@ -11,6 +11,8 @@ no emulator files changed). Screens go to cfw_cps/screens/, strings the firmware
 """
 import argparse
 import os
+import re
+import struct
 import socket
 import subprocess
 import sys
@@ -24,7 +26,7 @@ if "D168UV" in sys.argv:                        # the D168 emulator has its own 
     EMU = EMU168
 sys.path.insert(0, ROOT)
 sys.path.insert(0, EMU)
-from cps import codeplug as C, ops, stock as ST  # noqa: E402
+from cps import codeplug as C, link, ops, stock as ST  # noqa: E402
 from ctl import talk  # noqa: E402
 
 
@@ -71,8 +73,9 @@ def radio_edit(a, mon, port, cp, step, screen_text, shot, d168):
     k0 = C.KEY_FUNCS.index(cp.settings.keys[slot])
     keys(*([16] * ((5 - k0) % len(C.KEY_FUNCS))), 13)   # -> Monitor
     shot("radio_settings")
+    screen_text(0)                               # text log from here on: the popup (1.6 s) is drawn during the key run
     keys(14, wait=1.5)                           # leave Settings: journal written to the codeplug
-    t = screen_text(1.0)
+    t = screen_text(1.0, clear=False)
     step("radio: settings saved to the codeplug", "SAVED" in t or "codeplug" in t, repr([l for l in t.split("\n") if "SAV" in l][:2]))
     keys(14, 14)
     _, raw3, inf3 = ops.read_radio(port, log=lambda s: None, timeout=10)
@@ -99,6 +102,68 @@ def radio_edit(a, mon, port, cp, step, screen_text, shot, d168):
     keys(14, 14)
 
 
+def pager_cfg_bytes(p):
+    """expected firmware pager_cfg_t (app/pager.h) after cfwcp_apply_pager(): u8 show, polarity, nric, pad, 16 x 20 B"""
+    b = bytearray(324)
+    b[0], b[1], b[2] = C.PAGER_SHOW.index(p.show), C.PAGER_POLARITY.index(p.polarity), min(len(p.rics), 16)
+    for i, r in enumerate(p.rics[:16]):
+        struct.pack_into("<IBB12s", b, 4 + 20 * i, r.ric, r.funcs, r.alert, r.name.encode()[:12])
+    return bytes(b)
+
+
+def read_bytes(mon, addr, n):
+    out = talk(mon, ["sysbus ReadBytes 0x%08X %d" % (addr, n)])[0]
+    return bytes(int(x, 16) for x in re.findall(r"\b0x([0-9A-Fa-f]{2})\b", out))[:n]
+
+
+def pager_phase(a, mon, cp, step, out):
+    """section 19 reached the radio: s_pgr_cfg = the record; then pages on the (pager) start channel are filtered by
+    it: listed RIC + listed function kept; unlisted RIC, unlisted function and the other polarity filtered"""
+    try:
+        cfg, stats, nmsg = sym(a.elf, "s_pgr_cfg"), sym(a.elf, "s_pgr_stats"), sym(a.elf, "s_pgr_n")
+    except Exception:                            # noqa: BLE001
+        step("pager: firmware has no app/pager.c (s_pgr_cfg)", False)
+        return
+    got = read_bytes(mon, cfg, 324)
+    want = pager_cfg_bytes(cp.pager)
+    step("pager: radio settings = codeplug section 19 (s_pgr_cfg, %d RICs, show %s, polarity %s)" % (
+        len(cp.pager.rics), cp.pager.show, cp.pager.polarity), got == want,
+         "" if got == want else "first diff at %s" % next((i for i in range(324) if got[i:i + 1] != want[i:i + 1]), None))
+    p = cp.pager
+    # RIC 0..7 function 0 = all-zero codeword; prefer a RIC without alert (its popup would cover the later menu checks)
+    # and with a function mask (so a page with another function is filtered too)
+    listed = sorted([r for r in p.rics if r.funcs and r.ric >= 8], key=lambda r: (r.alert != 0, r.funcs == 15))
+    if not (p.show == "listed" and p.polarity in ("normal", "inverted") and listed and cp.channels[0].pager):
+        return
+    sys.path.insert(0, os.path.join(ROOT, "..", "cfw", "tools"))
+    import numpy as np
+    import pocsag_enc as E
+    r0 = listed[0]
+    fin = next(k for k in range(4) if r0.funcs >> k & 1)
+    fout = next((k for k in range(4) if not r0.funcs >> k & 1), None)
+    unl = next(x for x in range(1000, 2000000) if all(x != r.ric for r in p.rics))
+    inv = p.polarity == "inverted"
+    pages = [(r0.ric, fin, "a", "LISTED PAGE"), (unl, fin, "a", "NOT LISTED")]
+    if fout is not None:
+        pages.append((r0.ric, fout, "a", "OTHER FUNCTION"))
+    x1, _ = E.build(pages, 1200, inv, lead=0.3, tail=0.3)
+    x2, _ = E.build([(r0.ric, fin, "a", "OTHER POLARITY")], 1200, not inv, lead=0.3, tail=0.3)
+    f = os.path.join(out, "pager_rt.adc16")
+    E.to_adc16(np.concatenate([x1, x2])).tofile(f)
+    want_f = len(pages) - 1 + 1
+    talk(mon, ["analog StreamGate true", "rf0 SignalHere -90", "analog Stream @%s 48000" % f])
+    st = (0, 0, 0, 0)
+    for _ in range(90):
+        time.sleep(1)
+        st = struct.unpack("<4I", read_bytes(mon, stats, 16).ljust(16, b"\0"))
+        if st[0] + st[1] >= 1 + want_f:
+            break
+    n = read_bytes(mon, nmsg, 1)
+    step("pager: listed-only filter from the codeplug (kept 1, filtered %d: unlisted RIC%s, other polarity)" % (
+        want_f, ", other function" if fout is not None else ""), st[0] == 1 and st[1] == want_f and n == b"\x01",
+         "kept %d filtered %d stored %s" % (st[0], st[1], n.hex()))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", default="D890UV", choices=list(C.MODELS))
@@ -108,6 +173,9 @@ def main():
     ap.add_argument("--uart", type=int, default=3471)
     ap.add_argument("--keep", action="store_true", help="leave Renode running at the end")
     ap.add_argument("--no-radio-edit", action="store_true", help="skip the radio menu settings -> CPS read-back phase")
+    ap.add_argument("--pager", action="store_true", help="check the pager settings in the radio even when they are default")
+    ap.add_argument("--pager-from", metavar="JSON", help="take the pager settings (section 19) from this codeplug and make "
+                    "channel 1 an FM pager channel (RX only) before writing (make emu-test: tests/vectors/pager.json)")
     a = ap.parse_args()
     d168 = a.model == "D168UV"
     if a.elf is None:
@@ -131,7 +199,7 @@ def main():
     if not wait_port(mon + 1, 30) and wait_port(mon, 30):    # broker raced Renode's start: start another one
         subprocess.Popen([sys.executable, os.path.join(EMU, "ctl.py"), "--port", str(mon), "broker"], cwd=EMU,
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT, start_new_session=True)
-    if not wait_port(mon + 1):
+    if not wait_port(mon + 1, 240):              # a busy host can need minutes
         print("FAIL: emulator monitor did not come up")
         return 1
     ok = True
@@ -149,8 +217,8 @@ def main():
             "s = ''.join([chr(self.Bus.ReadByte(p + i)) for i in range(40)]).split(chr(0))[0]; "
             "System.IO.File.AppendAllText('%s', s + chr(10))\"") % (gfx & ~1, txt)
 
-    def screen_text(secs=1.5):
-        if os.path.exists(txt):
+    def screen_text(secs=1.5, clear=True):
+        if clear and os.path.exists(txt):
             os.remove(txt)
         time.sleep(secs)
         return open(txt).read() if os.path.exists(txt) else ""
@@ -168,10 +236,24 @@ def main():
         cp = C.load(a.codeplug)
         if cp.model != a.model:
             ST.convert_model(cp, a.model)
+        if a.pager_from:
+            cp.pager = C.load(a.pager_from).pager
+            c0 = cp.channels[0]
+            c0.mode, c0.tx_hz = "FM", 0
+            C.normalize_channel(c0)
+            c0.pager = True
+            C.normalize_channel(c0)
         cp.channels[0].name = "CPS ROUNDTRIP 1"
         cp.settings.callsign = "N0CPS"
         cp.settings.start_channel = 0
-        _, raw0, inf0 = ops.read_radio(port, log=print, timeout=10)
+        for k in range(6):                       # the cfw may still be booting when the host is busy
+            try:
+                _, raw0, inf0 = ops.read_radio(port, log=print, timeout=10)
+                break
+            except link.LinkError:
+                if k == 5:
+                    raise
+                time.sleep(5)
         step("identify + info (no codeplug yet)", not inf0["valid"] or raw0, "channels %d" % inf0["channels"])
         data = ops.write_radio(port, cp, log=lambda s: print(s) if not s.startswith("  ") else None, timeout=10)
         step("write %d bytes + END ack + read-back identical" % len(data), data is not None)
@@ -188,7 +270,7 @@ def main():
               'cpu PC `sysbus ReadDoubleWord 0x%08X`' % (sym(a.elf, "g_vectors") + 4), 'board Set "A0" false'] if d168 else ["board PowerOn"]
         talk(mon, ["pause", "board PowerOff", 'emulation RunFor "00:00:02.000000"', "machine Reset"] + on + ["start"])
         t2 = ""
-        for _ in range(20):                      # boot screen first, main screen once the power key is armed
+        for _ in range(60):                      # boot screen first, main screen once the power key is armed (busy host: slow)
             t2 = screen_text(1.5)
             if "CPS ROUNDTRIP 1" in t2:
                 break
@@ -199,6 +281,8 @@ def main():
         cp2 = C.decode(raw2)
         step("decoded codeplug equals what was written", cp2.channels == cp.channels and cp2.zones == cp.zones
              and cp2.settings == cp.settings)
+        if cp.pager != C.PagerSettings() or a.pager:
+            pager_phase(a, mon, cp, step, out)
         if not a.no_radio_edit:
             radio_edit(a, mon, port, cp2, step, screen_text, shot, d168)
     except Exception as e:                       # noqa: BLE001

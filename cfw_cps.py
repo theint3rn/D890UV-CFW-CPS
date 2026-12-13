@@ -14,6 +14,8 @@
   cfw_cps.py theme --base #RRGGBB [--dark|--light] [--set ROLE=#RRGGBB ...] [--out T.json] [--codeplug CP --select S]
                                                 colour theme: palette (RGB565 + how the panel shows it), contrast fixes
                                                 and warnings; --codeplug writes it into a codeplug file (section 17)
+  cfw_cps.py pager FILE [--show all|listed] [--polarity auto|normal|inverted] [--import RICS.csv [--append]]
+                    [--export RICS.csv] [--clear]   POCSAG pager settings + RIC list (section 19); no option = list them
 An .rdt that was not opened from one is written on the built-in blank file, or on --rdt-template FILE (README).
 PORT: tcp:localhost:3470 (emulator) or /dev/ttyUSB0 (cable; writes need --allow-hardware + the owner's OK).
 """
@@ -50,6 +52,48 @@ def show(cp):
         print("  %4d %-16s %10.5f %10.5f %-5s" % (i + 1, c.name, c.rx_hz / 1e6, c.tx_hz / 1e6, c.mode))
     if len(cp.channels) > 12:
         print("  ...")
+    if cp.pager != C.PagerSettings() or any(c.pager for c in cp.channels):
+        print("pager: show %s, polarity %s, %d RIC(s), %d pager channel(s)" % (
+            cp.pager.show, cp.pager.polarity, len(cp.pager.rics), sum(c.pager for c in cp.channels)))
+
+
+def pager_cmd(args):
+    from cps import import_csv
+    cp = C.load(args.file)
+    changed = False
+    if args.clear:
+        cp.pager, changed = C.PagerSettings(), True
+    if args.show:
+        cp.pager.show, changed = args.show, True
+    if args.polarity:
+        cp.pager.polarity, changed = args.polarity, True
+    if args.import_csv:
+        rics = import_csv.read_rics(open(args.import_csv, encoding="utf-8-sig", newline="").read())
+        cp.pager.rics = (cp.pager.rics if args.append else []) + rics
+        changed = True
+        print("%d RIC(s) read from %s" % (len(rics), args.import_csv))
+    iss = [i for i in V.validate(cp) if i.where.startswith("pager")]
+    for i in iss:
+        print(i)
+    if changed:
+        if V.errors(iss):
+            print("not saved (errors)")
+            return 1
+        C.save(cp, args.file)
+        print("wrote %s" % args.file)
+    if args.export:
+        open(args.export, "w", newline="").write(import_csv.export_rics(cp))
+        print("wrote %s (%d RICs)" % (args.export, len(cp.pager.rics)))
+    if not changed and not args.export:
+        p = cp.pager
+        print("show %s, polarity %s, %d RIC(s)" % (p.show, p.polarity, len(p.rics)))
+        for k, r in enumerate(p.rics):
+            fn = "all" if r.funcs in (0, 15) else "".join("ABCD"[n] for n in range(4) if r.funcs >> n & 1)
+            print("  %2d %7d %-12s functions %-4s alert %s" % (k + 1, r.ric, r.name, fn, "tone %d" % r.alert if r.alert else "off"))
+        for i, c in enumerate(cp.channels):
+            if c.pager:
+                print("  pager channel %d %s %.5f MHz" % (i + 1, c.name, c.rx_hz / 1e6))
+    return 0
 
 
 def theme_cmd(args):
@@ -104,6 +148,13 @@ def main(argv=None):
     a.add_argument("--out", help="write the palette as JSON")
     a.add_argument("--codeplug", help="store the theme in this codeplug file (.d8cp / .json / .yaml)")
     a.add_argument("--select", default="custom", help="theme the radio uses after the write: custom, default, dark, light, contrast")
+    a = sub.add_parser("pager"); a.add_argument("file")
+    a.add_argument("--show", choices=C.PAGER_SHOW, help="all messages, or only those to the listed RICs")
+    a.add_argument("--polarity", choices=C.PAGER_POLARITY)
+    a.add_argument("--import", dest="import_csv", metavar="RICS.csv", help="RIC list (ric,name,functions,alert)")
+    a.add_argument("--append", action="store_true", help="add the imported RICs to the list instead of replacing it")
+    a.add_argument("--export", metavar="RICS.csv", help="write the RIC list as CSV")
+    a.add_argument("--clear", action="store_true", help="back to the defaults (show all, auto, no RICs)")
     for p in sub.choices.values():
         p.add_argument("--timeout", type=float, default=5.0)
         p.add_argument("--rdt-template", action="append", default=[], metavar="FILE",
@@ -178,6 +229,8 @@ def main(argv=None):
             show(C.load(args.file))
         elif args.cmd == "theme":
             return theme_cmd(args)
+        elif args.cmd == "pager":
+            return pager_cmd(args)
     except (C.CodeplugError, link.LinkError, OSError, ValueError) as e:
         print("error: %s" % e, file=sys.stderr)
         return 1

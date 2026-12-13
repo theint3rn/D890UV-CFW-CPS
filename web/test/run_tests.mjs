@@ -3,7 +3,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import * as C from "../js/codeplug.js";
-import { importRdt, importCsv, exportCsv } from "../js/importers.js";
+import { importRdt, importCsv, exportCsv, readRics, exportRics } from "../js/importers.js";
 import { FakeRadio, Radio } from "../js/link.js";
 import * as ST from "../js/stock.js";
 import * as R3 from "../js/rdt.js";
@@ -35,7 +35,7 @@ function sortKeys(x) {
   return x;
 }
 
-for (const [dir, name] of [[VEC, "sample"], [VEC, "minimal"], [VEC, "bad"], [VEC, "synth"], [PVEC, "d878"], [VEC, "digital"], [VEC, "digital_d168"], [VEC, "userdb"], [VEC, "theme"], [VEC, "theme_d168"], [VEC, "m17"], [VEC, "m17_d168"]]) {
+for (const [dir, name] of [[VEC, "sample"], [VEC, "minimal"], [VEC, "bad"], [VEC, "synth"], [PVEC, "d878"], [VEC, "digital"], [VEC, "digital_d168"], [VEC, "userdb"], [VEC, "theme"], [VEC, "theme_d168"], [VEC, "m17"], [VEC, "m17_d168"], [VEC, "pager"], [VEC, "pager_d168"]]) {
   if (!existsSync(join(dir, name + ".d8cp"))) { skip(name); continue; }
   const bin = new Uint8Array(readFileSync(join(dir, name + ".d8cp")));
   const js = JSON.parse(readFileSync(join(dir, name + ".json"), "utf8"));
@@ -190,7 +190,7 @@ else {
 }
 
 // CSV import -> same bytes as Python; CSV export identical text
-for (const nm of ["chirp", "sample", "m17"]) {
+for (const nm of ["chirp", "sample", "m17", "pager"]) {
   const { cp } = importCsv(readFileSync(join(VEC, nm + ".csv"), "utf8"));
   cp.created = 1763600000;
   const want = new Uint8Array(readFileSync(join(VEC, nm + ".csv.d8cp")));
@@ -202,6 +202,26 @@ for (const nm of ["chirp", "sample", "m17"]) {
   ok(exportCsv(C.fromDict(js)) === readFileSync(join(VEC, "sample.csv"), "utf8"), "CSV export identical to Python");
   const j17 = JSON.parse(readFileSync(join(VEC, "m17.json"), "utf8"));
   ok(exportCsv(C.fromDict(j17)) === readFileSync(join(VEC, "m17.csv"), "utf8"), "M17 CSV export (m17_voice) identical to Python");
+}
+// POCSAG pager (section 19): channel CSV column, RIC CSV export / import, section layout, defaults -> no section
+{
+  const jp = JSON.parse(readFileSync(join(VEC, "pager.json"), "utf8"));
+  ok(exportCsv(C.fromDict(jp)) === readFileSync(join(VEC, "pager.csv"), "utf8"), "pager channel CSV export identical to Python");
+  const ricCsv = readFileSync(join(VEC, "pager_rics.csv"), "utf8");
+  ok(exportRics(C.fromDict(jp)) === ricCsv, "pager RIC CSV export identical to Python");
+  ok(deep(readRics(ricCsv), jp.pager.rics), "pager RIC CSV round trip");
+  ok(deep(readRics(readFileSync(join(VEC, "pager_rics_in.csv"), "utf8")), JSON.parse(readFileSync(join(VEC, "pager_rics_in.json"), "utf8"))),
+     "hand-written RIC CSV (letters, all, yes/no, BOM, CRLF, quotes) read as Python");
+  const b = C.encode(C.fromDict(jp)), v = new DataView(b.buffer, b.byteOffset);
+  let s19 = null;
+  for (let i = 0; i < v.getUint16(16, true); i++) { const o = 32 + 16 * i; if (v.getUint16(o, true) === 19) s19 = [v.getUint16(o + 2, true), v.getUint32(o + 4, true), v.getUint32(o + 8, true)]; }
+  ok(s19 && s19[0] === 328 && s19[1] === 1 && b[s19[2]] === 1 && b[s19[2] + 1] === 1 && b[s19[2] + 2] === 2 && b[s19[2] + 3] === 16,
+     "section 19: one 328-byte record, version 1, show listed, inverted, 16 RICs");
+  const cp0 = C.fromDict(jp); delete cp0.pager;
+  const b0 = C.encode(cp0), v0 = new DataView(b0.buffer, b0.byteOffset);
+  ok(![...Array(v0.getUint16(16, true)).keys()].some((i) => v0.getUint16(32 + 16 * i, true) === 19), "pager defaults -> no section 19");
+  let thrown = false; try { readRics("name,ric\n1,2\n"); } catch (e) { thrown = true; }
+  ok(thrown, "RIC CSV needs 'ric' as the first column");
 }
 
 // link protocol against a JS model of prog.c (same behaviour as tests/fake_radio.py)

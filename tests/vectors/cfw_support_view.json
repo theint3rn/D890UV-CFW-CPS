@@ -1668,6 +1668,12 @@
     "section": 17,
     "D890UV": "used",
     "D168UV": "used"
+   },
+   "m17": {
+    "label": "M17 Settings",
+    "section": 18,
+    "D890UV": "used",
+    "D168UV": "used"
    }
   }
  },

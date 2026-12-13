@@ -124,6 +124,11 @@ def validate(cp):
             warn(w, "talkaround on an RX-only channel")
         if c.mode == "DMR" and c.tdma_direct and c.tx_hz and c.tx_hz != c.rx_hz and not c.talkaround:
             warn(w, "TDMA direct on a duplex channel (simplex or talkaround only)")
+        if c.pager:
+            if c.mode != "FM":
+                err(w, "pager option on a %s channel (FM only)" % c.mode)
+            elif c.tx_hz:
+                warn(w, "pager channel is RX only: TX %.5f MHz is never used (set TX 0)" % (c.tx_hz / 1e6))
         if c.trunk and c.mode not in ("DMR", "P25", "P25P2", "NXDN"):
             err(w, "trunk flag on a %s channel" % c.mode)
         if c.mode == "DMR":
@@ -291,6 +296,31 @@ def validate(cp):
         err("m17", "GNSS station type %r (%s)" % (m.station, ", ".join(C.M17_STATIONS)))
     if m.meta == "text" and not m.text:
         warn("m17", "META text selected but the text is empty: nothing is sent")
+    pg = cp.pager
+    if pg.show not in C.PAGER_SHOW:
+        err("pager", "show %r (%s)" % (pg.show, ", ".join(C.PAGER_SHOW)))
+    if pg.polarity not in C.PAGER_POLARITY:
+        err("pager", "polarity %r (%s)" % (pg.polarity, ", ".join(C.PAGER_POLARITY)))
+    if len(pg.rics) > C.PAGER_MAX_RICS:
+        err("pager", "%d RICs (at most %d)" % (len(pg.rics), C.PAGER_MAX_RICS))
+    seen = set()
+    for k, r in enumerate(pg.rics):
+        w = "pager RIC %d" % (k + 1)
+        if not isinstance(r.ric, int) or not 0 <= r.ric <= C.PAGER_RIC_MAX:
+            err(w, "RIC %r (0..%d)" % (r.ric, C.PAGER_RIC_MAX))
+        elif r.ric in seen:
+            warn(w, "RIC %d listed twice" % r.ric)
+        elif r.ric < 8 and isinstance(r.funcs, int) and (r.funcs & 1 or r.funcs == 0):
+            warn(w, "RIC %d function A (0) is the all-zero codeword: never received" % r.ric)
+        seen.add(r.ric)
+        if len(r.name) > C.PAGER_NAME_LEN or any(not " " <= ch <= "~" for ch in r.name):
+            err(w, "name %r: up to %d printable ASCII characters" % (r.name, C.PAGER_NAME_LEN))
+        if not isinstance(r.funcs, int) or not 0 <= r.funcs <= 15:
+            err(w, "function mask %r (0..15)" % r.funcs)
+        if isinstance(r.alert, bool) or not isinstance(r.alert, int) or not 0 <= r.alert <= C.PAGER_ALERTS:
+            err(w, "alert %r (0 off, 1..%d alert tone)" % (r.alert, C.PAGER_ALERTS))
+    if pg.show == "listed" and not pg.rics:
+        warn("pager", "show listed RICs only, but no RIC is listed: no message is shown")
     if cp.theme is not None:
         try:
             for m in cp.theme.normalize().colors()[1]:

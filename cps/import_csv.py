@@ -2,6 +2,7 @@
 
 * CHIRP CSV (FM): Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPolarity,Mode,...
 * cfw channel CSV (qdmr-like, every mode): see CFW_COLUMNS; `cfw_cps export x.csv` writes this format.
+* pager RIC list (POCSAG, codeplug section 19): RIC_COLUMNS; `cfw_cps pager FILE --export rics.csv / --import rics.csv`.
 """
 import csv
 import io
@@ -10,7 +11,9 @@ from . import codeplug as C
 
 CFW_COLUMNS = ["name", "rx_mhz", "tx_mhz", "mode", "bw", "power", "rx_tone", "tx_tone", "cc", "slot", "tg", "contact",
                "nac", "wacn", "sysid", "ran", "dgid", "ur", "rpt1", "rpt2", "trunk", "scanlist", "zone", "m17_can", "m17_dst",
-               "m17_voice"]   # m17_voice: Codec 2 rate 3200 / 1600 ("" = auto = 3200)
+               "m17_voice", "pager"]   # m17_voice: Codec 2 rate 3200 / 1600 ("" = auto = 3200); pager: 1 = POCSAG pager channel (FM)
+RIC_COLUMNS = ["ric", "name", "functions", "alert"]   # functions: digits 0-3 (or letters A-D), "" = all, "-" = mask 0 (radio: all);
+#                                                      alert: 0 off, 1..5 alert tone (yes / on = 1, no / off = 0, "" = 1)
 
 
 class CsvError(ValueError):
@@ -35,6 +38,8 @@ def sniff(text):
         return "chirp"
     if "rx_mhz" in head and "mode" in head:
         return "cfw"
+    if head.split(",")[0].strip() == "ric":
+        return "ric"
     raise CsvError("unknown CSV format (want CHIRP or cfw columns)")
 
 
@@ -103,6 +108,7 @@ def read_cfw(text, cp=None):
                 c.vocoder = "Codec 2 " + mv
             c.ur, c.rpt1, c.rpt2 = [(r.get(k) or "").strip().upper()[:8] for k in ("ur", "rpt1", "rpt2")]
             c.trunk = (r.get("trunk") or "").strip().lower() in ("1", "y", "yes", "true")
+            c.pager = mode == "FM" and (r.get("pager") or "").strip().lower() in ("1", "y", "yes", "true")
             sl = (r.get("scanlist") or "").strip()
             c.scanlist = int(sl) - 1 if sl else None
         except (ValueError, CsvError) as e:
@@ -122,6 +128,8 @@ def import_csv(path, cp=None):
         cp = C.new_codeplug()
         cp.channels = []
     base = len(cp.channels)
+    if kind == "ric":
+        raise CsvError("this is a pager RIC list: use `cfw_cps.py pager FILE --import` (web CPS: Pager page)")
     if kind == "chirp":
         chans, zones = read_chirp(text), {}
     else:
@@ -158,5 +166,57 @@ def export_csv(cp):
                     c.rpt2 if c.mode == "DSTAR" else "", "1" if c.trunk else "",
                     c.scanlist + 1 if c.scanlist is not None else "", "|".join(inzone.get(i, [])),
                     c.m17_can if c.mode == "M17" else "", c.m17_dst if c.mode == "M17" else "",
-                    c.vocoder[8:] if c.mode == "M17" and c.vocoder.startswith("Codec 2 ") else ""])
+                    c.vocoder[8:] if c.mode == "M17" and c.vocoder.startswith("Codec 2 ") else "",
+                    "1" if c.pager else ""])
+    return out.getvalue()
+
+
+def _funcs(s):
+    s = (s or "").strip().upper().replace(" ", "").replace(",", "")
+    if s in ("", "ALL"):
+        return 0xF
+    if s in ("NONE", "-"):
+        return 0
+    m = 0
+    for ch in s:
+        k = "0123".find(ch) if ch in "0123" else "ABCD".find(ch)
+        if k < 0:
+            raise CsvError("functions %r (digits 0-3 or letters A-D)" % s)
+        m |= 1 << k
+    return m
+
+
+def read_rics(text):
+    """pager RIC CSV -> [PagerRic]. Raises CsvError with the row number on a bad value (range checks: validate)."""
+    rics = []
+    rows = csv.DictReader(io.StringIO(text.lstrip("\ufeff")))
+    if not rows.fieldnames or (rows.fieldnames[0] or "").strip().lower() != "ric":
+        raise CsvError("not a pager RIC list (first column must be 'ric')")
+    for i, r in enumerate(rows):
+        r = {(k or "").strip().lower(): v for k, v in r.items()}
+        try:
+            rs = (r.get("ric") or "").strip()
+            if not rs:
+                continue
+            if not (rs.isascii() and rs.isdigit()):
+                raise CsvError("invalid RIC %r" % rs)
+            a = (r.get("alert") or "").strip().lower()
+            alert = {"": 1, "y": 1, "yes": 1, "true": 1, "on": 1, "n": 0, "no": 0, "false": 0, "off": 0}.get(a)
+            if alert is None:
+                if not (a.isascii() and a.isdigit() and int(a) <= C.PAGER_ALERTS):
+                    raise CsvError("alert %r (0 off, 1..%d alert tone, yes / no)" % (a, C.PAGER_ALERTS))
+                alert = int(a)
+            rics.append(C.PagerRic(int(rs, 10), (r.get("name") or "").strip(),
+                                   _funcs(r.get("functions")), alert))
+        except ValueError as e:
+            raise CsvError("row %d: %s" % (i + 2, e))
+    return rics
+
+
+def export_rics(cp):
+    out = io.StringIO()
+    w = csv.writer(out, lineterminator="\n")
+    w.writerow(RIC_COLUMNS)
+    for r in cp.pager.rics:
+        w.writerow([r.ric, r.name, "".join(str(k) for k in range(4) if r.funcs >> k & 1) or "-", r.alert])
     return out.getvalue()

@@ -21,6 +21,7 @@ ES modules do not load from `file://`, so a local server is needed. Any static s
 | `js/app.js`, `index.html`, `css/cps.css` | UI |
 | `test/run_tests.mjs` | JS core vs the Python vectors in `../tests/vectors` (`node web/test/run_tests.mjs`; also run by `make test`) |
 | `test/browser_test.mjs` | Headless Chromium test (playwright-core) |
+| `test/pager_page_test.mjs` | Pager (POCSAG) page + channel option, both models (Chromium over CDP, no npm packages) |
 
 **Features:**
 * Open and save `.d8cp` / `.json`.
@@ -28,6 +29,8 @@ ES modules do not load from `file://`, so a local server is needed. Any static s
 * Channel table with per-mode fields.
 * Zones, scan lists and TG lists with ordered members.
 * Contacts, trunk systems and settings.
+* Pager (POCSAG): show all / listed RICs only, polarity, up to 16 RICs (add / edit / delete / move, CSV import / export),
+  channel option "Pager channel" (codeplug section 19 + CHEXT flags b3).
 * Validation, with the same rules and messages as Python.
 * Write to the radio: validate, read the radio, show the diff dialog, write, then read back and compare.
 

@@ -218,6 +218,21 @@ Test: `node web/test/theme_page_test.mjs` (headless Chromium over CDP, no npm pa
   `node web/test/m17_page_test.mjs` (headless page test, both models), `cfw/tools/m17_opts_test.py` (two radios in the
   emulator, codeplugs from this CPS).
 
+### POCSAG pager
+* **Per channel** (channel editor, FM): "Pager channel" = a channel that is only a pager: RX only, 25 kHz (the CPS sets
+  it), audio muted. CHEXT flags b3, JSON `pager`, channel CSV column `pager` (1). A TX frequency on a pager channel is a
+  warning (never used; set TX 0). Pages are decoded on every wide FM channel with or without the option.
+* **Global** (page **cfw Digital Modes > Pager (POCSAG)**): show all messages or only those to listed RICs, polarity
+  (auto / normal only / inverted only), up to 16 RICs (RIC 0..2097151, name 12 characters, functions A-D = 0-3, none
+  ticked = all, alert off or tone 1..5);
+  add / edit / delete / move, RIC list CSV import / export (`ric,name,functions,alert`). Codeplug section 19
+  (docs/CODEPLUG.md "Pager settings", fixed 328-byte record with a version byte), written only when not default.
+* CLI: `cfw_cps.py pager FILE` lists; `--show all|listed --polarity auto|normal|inverted --import rics.csv [--append]
+  --export rics.csv --clear` change it (validated, saved in place).
+* Tests: vectors `pager`, `pager_d168`, `pager.csv`, `pager_rics*.csv` (Python = JS), `tests/test_pager.py` (record layout =
+  firmware `cp_pager_t`, CSV, CLI), `node web/test/pager_page_test.mjs` (headless page test, both models), emulator round
+  trips with section 19 (`make emu-test`, `make emu-test-d168`).
+
 Radio links are Web Serial (Chrome / Edge), the WebSocket bridge and an in-page demo radio. The JS core (`web/js/codeplug.js`, `importers.js`) is a port of `cps/`. The shared vectors in `tests/vectors` (`make vectors`) keep the two sides byte-identical: encode, decode, validation messages, diff lines, `.rdt` and CSV import.
 
 | Test | Result |
@@ -258,6 +273,21 @@ The radio side is in `cfw/app/prog.c` (link) and `cfw/app/cfwcp.c` (store and lo
 * Writing over a serial device needs `--allow-hardware`. Do not use it until the owner has approved writes to real hardware (project notes). The only allowed path for anything flash-related on hardware is `tools/hw/hw.py`. Real-hardware testing has **not** been done.
 
 ## Tested
+
+2026-12-12, POCSAG pager (section 19 + channel option), both models:
+
+| Suite | Result |
+|---|---|
+| `make test` (pytest, with stock files) | 129 pass (new `tests/test_pager.py`: 9) |
+| `node web/test/run_tests.mjs` | 169 pass (pager vectors, RIC CSV, section 19 layout, diff line) |
+| `node web/test/pager_page_test.mjs` | 32 / 32 (D890UV + D168UV: channel option, settings, RIC add / edit / range check / move / delete, CSV import, 17th refused, section 19 bytes, defaults -> no section) |
+| `web/test/browser_test.mjs`, `m17_page_test.mjs`, `theme_page_test.mjs` | 20, 16, 18 pass (unchanged) |
+| `make emu-test` / `emu-test-d168` with the synthetic codeplug + pager (21 872 / 22 080 B, pager start channel, 16 RICs, listed only, inverted) | PASS, 18 / 18 each: write, read back, power cycle, radio `s_pgr_cfg` = section 19, pages played on the channel: listed RIC kept, unlisted RIC / other function / other polarity filtered (1 kept, 3 filtered) |
+
+Found on the way: RIC 0..7 with function 0 is the all-zero codeword, which the decoder drops as "no modulation" (now a
+CPS warning). `tools/emu_roundtrip.py` waits longer on a busy host (monitor 240 s, first identify retried, boot screen
+90 s) and logs the "SAVED" popup from the key press on (a static pager main screen is not redrawn inside the old 0.1 s
+window).
 
 2026-11-23 (synthetic test codeplug; stock CPS files present = with `$CFW_CPS_PRIVATE`):
 

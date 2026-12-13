@@ -2,6 +2,7 @@
 """Write the shared Python<->JS test vectors (tests/vectors/). The JS side (web/test/run_tests.mjs) must decode each
 .d8cp to the .json, encode the .json to the same bytes, and produce the same validation issues and diff lines."""
 import copy
+from dataclasses import asdict
 import json
 import os
 import sys
@@ -33,6 +34,7 @@ def diff_vector(name, cp, out=OUT):
     del k2.channels[-3:]
     k2.zones.append(C.Zone("NEW ZONE", [1, 2]))
     k2.settings.dmr_id = 9990001
+    k2.pager = C.PagerSettings("listed", cp.pager.polarity, cp.pager.rics + [C.PagerRic(1234567, "PAGER", 3, 2)])
     json.dump({"old": name, "new": C.to_dict(k2), "lines": D.diff(cp, k2), "summary": D.summary(cp, k2)},
               open(os.path.join(out, "diff_%s.json" % name), "w"), indent=1)
 
@@ -92,10 +94,42 @@ def m17_vectors(out=OUT):
     open(os.path.join(out, "m17.csv"), "w").write(import_csv.export_csv(m17_cp()))
 
 
+def pager_cp(model="D890UV"):
+    """POCSAG pager: section 19 (show listed, polarity, 16 RICs incl. the edges) and pager channels (CHEXT flags b3)"""
+    cp = C.new_codeplug(model)
+    cp.created = 1763600000
+    cp.channels += [
+        C.Channel(name="PAGER 439.9875", rx_hz=439987500, tx_hz=0, mode="FM", pager=True),
+        C.Channel(name="PAGER TX SET", rx_hz=153350000, tx_hz=153350000, mode="FM", wide=False, pager=True),
+        C.Channel(name="FM WIDE", rx_hz=145500000, tx_hz=145500000, mode="FM", wide=True),
+    ]
+    if model == "D890UV":
+        rics = [C.PagerRic(0, "ZERO", 1, 0), C.PagerRic(2097151, "MAX RIC 12ch", 0xF, 5),
+                C.PagerRic(1234567, "Home", 0b1001, 1), C.PagerRic(1600002, "Fire,\"St\" 1", 0b0110, 0)]
+        rics += [C.PagerRic(100000 + 8 * k, "GRP %d" % k, 1 << (k % 4), k % 6) for k in range(12)]
+        cp.pager = C.PagerSettings("listed", "inverted", rics)
+    else:
+        cp.pager = C.PagerSettings("all", "normal", [C.PagerRic(8, "D168", 0, 2), C.PagerRic(8, "DUP", 0xF, 1)])
+    return cp.normalize()
+
+
+def pager_vectors(out=OUT):
+    put("pager", pager_cp())
+    put("pager_d168", pager_cp("D168UV"))
+    open(os.path.join(out, "pager_rics.csv"), "w", newline="").write(import_csv.export_rics(pager_cp()))
+    open(os.path.join(out, "pager.csv"), "w").write(import_csv.export_csv(pager_cp()))
+    # RIC CSV written by hand: letters, "all", yes/no, BOM, CRLF, blank line, extra column -> pager_rics_in.json
+    t = ("\ufeffric,name,functions,alert,comment\r\n1234567,Home,AD,yes,x\r\n42,,,,\r\n\r\n"
+         "2097151,All call,all,no,\r\n7,\"Comma, name\",0 3,off,\r\n8,tone,-,4,\r\n")
+    open(os.path.join(out, "pager_rics_in.csv"), "w", newline="").write(t)
+    json.dump([asdict(r) for r in import_csv.read_rics(t)], open(os.path.join(out, "pager_rics_in.json"), "w"), indent=1)
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     theme_vectors()
     m17_vectors()
+    pager_vectors()
     s = sample()
     put("sample", s)
     e = C.new_codeplug()
@@ -199,7 +233,7 @@ def main():
              "3,AIR,121.500000,,0.000000,,88.5,88.5,023,NN,AM,5.00,\n")
     open(os.path.join(OUT, "chirp.csv"), "w").write(chirp)
     open(os.path.join(OUT, "sample.csv"), "w").write(import_csv.export_csv(s))
-    for nm in ("chirp", "sample", "m17"):
+    for nm in ("chirp", "sample", "m17", "pager"):
         p = os.path.join(OUT, nm + ".csv")
         cp, _ = import_csv.import_csv(p)
         cp.created = 1763600000

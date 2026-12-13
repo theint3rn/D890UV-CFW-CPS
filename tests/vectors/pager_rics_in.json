@@ -1,0 +1,32 @@
+[
+ {
+  "ric": 1234567,
+  "name": "Home",
+  "funcs": 9,
+  "alert": 1
+ },
+ {
+  "ric": 42,
+  "name": "",
+  "funcs": 15,
+  "alert": 1
+ },
+ {
+  "ric": 2097151,
+  "name": "All call",
+  "funcs": 15,
+  "alert": 0
+ },
+ {
+  "ric": 7,
+  "name": "Comma, name",
+  "funcs": 9,
+  "alert": 0
+ },
+ {
+  "ric": 8,
+  "name": "tone",
+  "funcs": 0,
+  "alert": 4
+ }
+]

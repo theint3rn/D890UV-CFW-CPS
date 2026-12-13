@@ -212,7 +212,10 @@ export function importRdt(bytes, digitalAs = "DMR") {
 
 export const CFW_COLUMNS = ["name", "rx_mhz", "tx_mhz", "mode", "bw", "power", "rx_tone", "tx_tone", "cc", "slot", "tg", "contact",
   "nac", "wacn", "sysid", "ran", "dgid", "ur", "rpt1", "rpt2", "trunk", "scanlist", "zone", "m17_can", "m17_dst",
-  "m17_voice"];   // m17_voice: Codec 2 rate 3200 / 1600 ("" = auto = 3200)
+  "m17_voice", "pager"];   // m17_voice: Codec 2 rate 3200 / 1600 ("" = auto = 3200); pager: 1 = POCSAG pager channel (FM)
+// pager RIC list (POCSAG, codeplug section 19; cps/import_csv.py RIC_COLUMNS): functions = digits 0-3 (or letters A-D),
+// "" = all, "-" = mask 0 (radio: all); alert 0 off, 1..5 alert tone (yes / on = 1, no / off = 0, "" = 1)
+export const RIC_COLUMNS = ["ric", "name", "functions", "alert"];
 
 export function parseCsv(text) {
   text = text.replace(/^﻿/, "");
@@ -249,6 +252,7 @@ export function sniffCsv(text) {
   const head = text.trim() ? lines[0].toLowerCase() : "";
   if (head.includes("location") && head.includes("frequency") && head.includes("duplex")) return "chirp";
   if (head.includes("rx_mhz") && head.includes("mode")) return "cfw";
+  if (head.split(",")[0].trim() === "ric") return "ric";
   throw new ImportError("unknown CSV format (want CHIRP or cfw columns)");
 }
 
@@ -296,6 +300,7 @@ export function readCfwCsv(text) {
       c.m17_can = pint(r.m17_can, 0); c.m17_dst = (r.m17_dst || "").trim().toUpperCase().slice(0, 9);
       { const mv = (r.m17_voice || "").trim(); if (c.mode === "M17" && (mv === "3200" || mv === "1600")) c.vocoder = "Codec 2 " + mv; }
       c.trunk = ["1", "y", "yes", "true"].includes((r.trunk || "").trim().toLowerCase());
+      c.pager = mode === "FM" && ["1", "y", "yes", "true"].includes((r.pager || "").trim().toLowerCase());
       const sl = (r.scanlist || "").trim(); c.scanlist = sl ? parseInt(sl, 10) - 1 : null;
       if (mode === "P25") c.slot = 0;
       for (const z of (r.zone || "").split("|")) if (z.trim()) { if (!zones.has(z.trim())) zones.set(z.trim(), []); zones.get(z.trim()).push(chans.length); }
@@ -307,12 +312,13 @@ export function readCfwCsv(text) {
   return { chans, zones };
 }
 
-const modeKeys = (m) => ({ FM: [], DMR: ["cc", "slot", "tg", "contact", "tglist", "trunksys"],
+const modeKeys = (m) => ({ FM: ["pager"], DMR: ["cc", "slot", "tg", "contact", "tglist", "trunksys"],
   P25: ["nac", "tg", "contact", "tglist", "trunksys", "wacn", "sysid"], P25P2: ["nac", "slot", "tg", "contact", "tglist", "trunksys", "wacn", "sysid"],
   NXDN: ["ran", "tg", "contact", "tglist"], DSTAR: ["ur", "rpt1", "rpt2"], YSF: ["dgid"], M17: ["m17_can", "m17_dst", "vocoder"] })[m];
 
 export function importCsv(text, cp = null) {
   const kind = sniffCsv(text);
+  if (kind === "ric") throw new ImportError("this is a pager RIC list: import it on the Pager page");
   if (!cp) { cp = newCodeplug(); cp.channels = []; }
   const base = cp.channels.length;
   const { chans, zones } = kind === "chirp" ? { chans: readChirp(text), zones: new Map() } : readCfwCsv(text);
@@ -341,8 +347,53 @@ export function exportCsv(cp) {
       c.mode === "NXDN" ? c.ran : "", c.mode === "YSF" ? c.dgid : "", c.mode === "DSTAR" ? c.ur : "", c.mode === "DSTAR" ? c.rpt1 : "",
       c.mode === "DSTAR" ? c.rpt2 : "", c.trunk ? "1" : "", c.scanlist !== null ? c.scanlist + 1 : "", (inzone.get(i) || []).join("|"),
       c.mode === "M17" ? c.m17_can : "", c.mode === "M17" ? c.m17_dst : "",
-      c.mode === "M17" && c.vocoder.startsWith("Codec 2 ") ? c.vocoder.slice(8) : ""]
+      c.mode === "M17" && c.vocoder.startsWith("Codec 2 ") ? c.vocoder.slice(8) : "", c.pager ? "1" : ""]
       .map(csvq).join(","));
   });
+  return lines.join("\n") + "\n";
+}
+
+function ricFuncs(s) {
+  s = (s || "").trim().toUpperCase().replace(/[ ,]/g, "");
+  if (s === "" || s === "ALL") return 0xf;
+  if (s === "NONE" || s === "-") return 0;
+  let m = 0;
+  for (const ch of s) {
+    const k = "0123".includes(ch) ? "0123".indexOf(ch) : "ABCD".indexOf(ch);
+    if (k < 0) throw new ImportError(`functions '${s}' (digits 0-3 or letters A-D)`);
+    m |= 1 << k;
+  }
+  return m;
+}
+
+/** pager RIC CSV -> [{ric, name, funcs, alert}] (cps/import_csv.py read_rics); range checks: validate() */
+export function readRics(text) {
+  const rows = parseCsv(text);
+  const head = text.replace(/^\ufeff/, "").split(/\r?\n/)[0].split(",")[0].trim().toLowerCase();
+  if (head !== "ric") throw new ImportError("not a pager RIC list (first column must be 'ric')");
+  const out = [];
+  rows.forEach((r0, i) => {
+    const r = Object.fromEntries(Object.entries(r0).map(([k, v]) => [k.trim().toLowerCase(), v]));
+    try {
+      const rs = (r.ric || "").trim();
+      if (!rs) return;
+      if (!/^\d+$/.test(rs)) throw new ImportError(`invalid RIC '${rs}'`);
+      const a = (r.alert || "").trim().toLowerCase();
+      const AL = { "": 1, y: 1, yes: 1, true: 1, on: 1, n: 0, no: 0, false: 0, off: 0 };
+      let alert = Object.hasOwn(AL, a) ? AL[a] : undefined;
+      if (alert === undefined) {
+        if (!/^\d+$/.test(a) || Number(a) > 5) throw new ImportError(`alert '${a}' (0 off, 1..5 alert tone, yes / no)`);
+        alert = Number(a);
+      }
+      out.push({ ric: parseInt(rs, 10), name: (r.name || "").trim(), funcs: ricFuncs(r.functions), alert });
+    } catch (e) { throw new ImportError(`row ${i + 2}: ${e.message}`); }
+  });
+  return out;
+}
+
+export function exportRics(cp) {
+  const lines = [RIC_COLUMNS.join(",")];
+  for (const r of (cp.pager && cp.pager.rics) || [])
+    lines.push([r.ric, r.name, [0, 1, 2, 3].filter((k) => (r.funcs >> k) & 1).join("") || "-", r.alert].map(csvq).join(","));
   return lines.join("\n") + "\n";
 }

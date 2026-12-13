@@ -1,0 +1,17 @@
+[
+ {
+  "level": "warn",
+  "where": "settings",
+  "msg": "DMR ID is 0 (firmware keeps its default)"
+ },
+ {
+  "level": "warn",
+  "where": "ch 4 PAGER TX SET",
+  "msg": "pager channel is RX only: TX 153.35000 MHz is never used (set TX 0)"
+ },
+ {
+  "level": "warn",
+  "where": "pager RIC 2",
+  "msg": "RIC 8 listed twice"
+ }
+]

@@ -1,6 +1,6 @@
 // cfw Web CPS: UI. Codeplug core in codeplug.js (byte-identical with the Python CPS), importers.js, link.js.
 import * as C from "./codeplug.js";
-import { importRdt, importCsv, exportCsv } from "./importers.js";
+import { importRdt, importCsv, exportCsv, readRics, exportRics } from "./importers.js";
 import { WebSerialPort, WebSocketPort, FakeRadio, readRadio, writeRadio } from "./link.js";
 import * as ST from "./stock.js";
 import { zip } from "./zip.js";
@@ -64,7 +64,7 @@ function download(name, data, type) {
 }
 
 // ------------------------------------------------------------ navigation (stock CPS tree + cfw sections)
-const PAGES = ["channels", "zones", "scanlists", "contacts", "tglists", "trunksys", "settings", "keys", "dstar", "digi", "theme", "stock", "info", "log"];
+const PAGES = ["channels", "zones", "scanlists", "contacts", "tglists", "trunksys", "settings", "keys", "dstar", "digi", "pager", "theme", "stock", "info", "log"];
 const CFW_NODE = { Channel: "channels", DMRZone: "zones", ScanList: "scanlists", DMRTalkGroups: "contacts",
   DMRReceiveGroupCallList: "tglists", "@masterid": "settings" };
 let curNav = null;
@@ -99,7 +99,7 @@ function buildNav() {
   const cf = el("details", { open: true }, el("summary", {}, "cfw Digital Modes"));
   for (const [label, page] of [["Radio Settings (cfw)", "settings"], ["Trunk Systems: P25 / DMR T3 / NXDN", "trunksys"],
     ["Encryption Keys", "keys"], ["D-STAR Repeaters / Routing", "dstar"], ["D-STAR / YSF / M17 / Registration", "digi"],
-    ["Colour Theme", "theme"]]) cf.append(navButton(label, page));
+    ["Pager (POCSAG)", "pager"], ["Colour Theme", "theme"]]) cf.append(navButton(label, page));
   nav.append(cf, navButton("Log", "log"));
   curNav = nav.querySelector('button[data-page="channels"]'); curNav.classList.add("on");
 }
@@ -108,7 +108,7 @@ buildNav();
 // ------------------------------------------------------------ channels
 function detail(c) {
   switch (c.mode) {
-    case "FM": return (c.wide ? "25k" : "12.5k") + (c.tx_tone ? " T" + c.tx_tone : "") + (c.rx_tone ? " R" + c.rx_tone : "");
+    case "FM": return c.pager ? "PAGER (RX only, 25k)" : (c.wide ? "25k" : "12.5k") + (c.tx_tone ? " T" + c.tx_tone : "") + (c.rx_tone ? " R" + c.rx_tone : "");
     case "DMR": return `CC${c.cc} TS${c.slot} TG${c.tg}${c.trunk ? " T3" : ""}`;
     case "P25": case "P25P2": return `NAC ${hex(c.nac).padStart(3, "0")} TG${c.tg}${c.mode === "P25P2" ? " S" + c.slot : ""}${c.trunk ? " TRUNK" : ""}`;
     case "NXDN": return `RAN${c.ran} G${c.tg}`;
@@ -147,7 +147,8 @@ $("#chFilter").addEventListener("input", renderChannels);
 
 const voc = (m) => ["vocoder", "Vocoder", "sel", C.MODE_VOCODERS[m]];
 const FIELDS = {
-  FM: [["wide", "25 kHz", "check"], ["rx_tone", "RX tone (88.5 / D023N)", "tone"], ["tx_tone", "TX tone", "tone"]],
+  FM: [["wide", "25 kHz", "check"], ["rx_tone", "RX tone (88.5 / D023N)", "tone"], ["tx_tone", "TX tone", "tone"],
+    ["pager", "Pager channel (POCSAG): RX only, 25 kHz, audio muted", "check"]],
   DMR: [["cc", "Colour code", "int"], ["slot", "Time slot", "sel", ["1", "2"]], ["tg", "Talkgroup", "int"], ["contact", "Contact #", "ref"],
     ["tglist", "TG list #", "ref"], ["trunksys", "Tier III system #", "ref"], voc("DMR"), ["key", "Encryption key #", "ref"],
     ["tdma_direct", "TDMA direct (dual-capacity simplex)", "check"]],
@@ -423,6 +424,77 @@ $("#digiForm").addEventListener("submit", (e) => {
   } catch (err) { $("#digiMsg").textContent = ` invalid value: ${err.message}`; }
 });
 
+// ------------------------------------------------------------ POCSAG pager (codeplug section 19 + channel option)
+let pgCur = null;
+const funcText = (m) => (m & 0xf) === 0xf || !m ? "all" : [0, 1, 2, 3].filter((k) => (m >> k) & 1).map((k) => "ABCD"[k]).join("");
+const ALERTS = ["off", "tone 1", "tone 2", "tone 3", "tone 4", "tone 5"];
+function pagerOf() { return Object.assign(C.pagerDefaults(), st.cp.pager || {}, { rics: ((st.cp.pager && st.cp.pager.rics) || []).map((r) => Object.assign({}, r)) }); }
+function setPager(p) { if (C.pagerIsDefault(p)) delete st.cp.pager; else st.cp.pager = p; setDirty(); }
+function renderPager() {
+  const root = $("#t-pager"), p = pagerOf(), msg = el("div", { className: "msg", id: "pgMsg" });
+  if (pgCur !== null && pgCur >= p.rics.length) pgCur = null;
+  const iss = C.validate(st.cp).filter((i) => i.where.startsWith("pager") || (i.msg.startsWith("pager") && i.where.startsWith("ch ")));
+  const sel = (name, val, opts, labels) => el("select", { name }, opts.map((o, k) => el("option", { value: o, selected: o === val }, labels[k])));
+  const top = el("form", { id: "pgForm", className: "grid3", autocomplete: "off" },
+    el("p", { className: "muted" }, "POCSAG pager receive (512 / 1200 / 2400 bit/s) on wide FM channels. Up to 16 RICs; with \"listed RICs only\" the radio shows only messages to a listed RIC and function (no function ticked = all). Polarity normal / inverted keeps only messages of that polarity."),
+    el("label", { className: "row" }, el("span", {}, "Show messages"), sel("show", p.show, C.PAGER_SHOW, ["all (every RIC on the channel)", "listed RICs only"])),
+    el("label", { className: "row" }, el("span", {}, "Polarity"), sel("polarity", p.polarity, C.PAGER_POLARITY, ["auto (from the sync word)", "normal", "inverted"])),
+    el("div", {}, el("button", { type: "submit", className: "primary" }, "Apply")));
+  top.onsubmit = (e) => { e.preventDefault(); const q = pagerOf(); q.show = top.elements.show.value; q.polarity = top.elements.polarity.value; setPager(q); renderPager(); };
+  const tb = el("tbody", {}, p.rics.map((r, i) => el("tr", { dataset: { i }, className: i === pgCur ? "sel" : "" },
+    el("td", {}, String(i + 1)), el("td", {}, String(r.ric)), el("td", {}, r.name), el("td", {}, funcText(r.funcs)), el("td", {}, ALERTS[r.alert] ?? String(r.alert)))));
+  tb.onclick = (e) => { const tr = e.target.closest("tr"); if (tr) { pgCur = Number(tr.dataset.i); renderPager(); } };
+  const r = pgCur !== null ? p.rics[pgCur] : null;
+  const ed = el("form", { id: "ricForm", className: "editor", autocomplete: "off" },
+    el("label", { className: "row" }, el("span", {}, "RIC (0..2097151)"), el("input", { type: "text", name: "ric", value: r ? String(r.ric) : "", disabled: !r })),
+    el("label", { className: "row" }, el("span", {}, "Name (up to 12)"), el("input", { type: "text", name: "name", maxLength: 12, value: r ? r.name : "", disabled: !r })),
+    el("div", { className: "row" }, el("span", {}, "Functions (none = all)"), el("span", {}, ...[0, 1, 2, 3].map((k) => el("label", {},
+      el("input", { type: "checkbox", name: "f" + k, checked: !!(r && (r.funcs >> k) & 1), disabled: !r }), ` ${"ABCD"[k]} `)))),
+    el("label", { className: "row" }, el("span", {}, "Alert (popup + backlight + alert tone)"), el("select", { name: "alert", disabled: !r },
+      ALERTS.map((a, k) => el("option", { value: String(k), selected: !!r && r.alert === k }, a)))),
+    el("div", { className: "right" }, el("button", { type: "submit", className: "primary", disabled: !r }, "Apply")));
+  ed.onsubmit = (e) => {
+    e.preventDefault();
+    if (pgCur === null) return;
+    const f = ed.elements, s = f.ric.value.trim();
+    try {
+      if (!/^\d+$/.test(s) || Number(s) > C.PAGER_RIC_MAX) throw new Error(`RIC '${s}': 0..${C.PAGER_RIC_MAX}`);
+      if (f.name.value.length > C.PAGER_NAME_LEN || /[^ -~]/.test(f.name.value)) throw new Error(`name: up to ${C.PAGER_NAME_LEN} printable ASCII characters`);
+      const q = pagerOf();
+      q.rics[pgCur] = { ric: Number(s), name: f.name.value, funcs: [0, 1, 2, 3].reduce((a, k) => a | (f["f" + k].checked ? 1 << k : 0), 0), alert: Number(f.alert.value) };
+      setPager(q); renderPager();
+    } catch (err) { $("#pgMsg").textContent = `invalid: ${err.message}`; }
+  };
+  const imp = el("input", { type: "file", accept: ".csv", hidden: true });
+  imp.onchange = async () => {
+    const fb = await fileBytes(imp); if (!fb) return;
+    try {
+      const rics = readRics(new TextDecoder().decode(fb.bytes)), q = pagerOf();
+      const add = q.rics.length && confirm(`${rics.length} RICs read. OK = add them to the list, Cancel = replace the list.`);
+      q.rics = (add ? q.rics : []).concat(rics); pgCur = null;
+      setPager(q); renderPager(); log(`pager: ${rics.length} RICs imported from ${fb.name}`);
+    } catch (err) { $("#pgMsg").textContent = `import: ${err.message}`; }
+  };
+  const tools = el("div", { className: "tools" },
+    el("button", { id: "ricAdd", on: { click: () => { const q = pagerOf(); if (q.rics.length >= C.PAGER_MAX_RICS) { $("#pgMsg").textContent = `at most ${C.PAGER_MAX_RICS} RICs`; return; }
+      q.rics.push(C.ricDefaults()); pgCur = q.rics.length - 1; setPager(q); renderPager(); } } }, "Add"),
+    el("button", { id: "ricDel", on: { click: () => { if (pgCur === null) return; const q = pagerOf(); q.rics.splice(pgCur, 1); pgCur = null; setPager(q); renderPager(); } } }, "Delete"),
+    el("button", { on: { click: () => { if (pgCur === null || pgCur === 0) return; const q = pagerOf(); [q.rics[pgCur - 1], q.rics[pgCur]] = [q.rics[pgCur], q.rics[pgCur - 1]]; pgCur--; setPager(q); renderPager(); } } }, "Up"),
+    el("button", { on: { click: () => { const q = pagerOf(); if (pgCur === null || pgCur >= q.rics.length - 1) return; [q.rics[pgCur + 1], q.rics[pgCur]] = [q.rics[pgCur], q.rics[pgCur + 1]]; pgCur++; setPager(q); renderPager(); } } }, "Down"),
+    el("label", { className: "btn" }, "Import CSV", imp),
+    el("button", { on: { click: () => download(`${st.fname.replace(/\.[^.]*$/, "")}_rics.csv`, exportRics(st.cp), "text/csv") } }, "Export CSV"));
+  const chans = st.cp.channels.map((c, i) => [c, i]).filter(([c]) => c.pager);
+  root.replaceChildren(top,
+    el("h3", {}, `RICs (${p.rics.length} / ${C.PAGER_MAX_RICS})`),
+    el("div", { className: "split" }, el("div", { className: "left" }, tools,
+      el("div", { className: "tablewrap" }, el("table", { id: "ricTable" }, el("thead", {}, el("tr", {}, ["#", "RIC", "Name", "Functions", "Alert"].map((h) => el("th", {}, h)))), tb))), ed),
+    msg,
+    el("h3", {}, "Pager channels"),
+    el("p", { className: "muted" }, chans.length ? chans.map(([c, i]) => `${i + 1} ${c.name} ${mhz(c.rx_hz)} MHz${c.tx_hz ? " (TX set: never used)" : ""}`).join("; ")
+      : "No pager channel. Channel editor (FM): tick \"Pager channel\" for a channel that is only a pager (RX only, 25 kHz, audio muted). Pages are decoded on every wide FM channel."),
+    iss.length ? el("ul", { className: "issues" }, iss.map((i) => el("li", {}, `${i.level} ${i.where}: ${i.msg}`))) : "");
+}
+
 // ------------------------------------------------------------ stock CPS tables (verbatim; cfw use per model: schema/cfw_support.json)
 const NOT_USED = SU.NOTE;
 function renderStock(table) {
@@ -618,7 +690,7 @@ function renderTheme() {
 }
 
 const RENDER = { channels: renderChannels, zones: zonesRender, scanlists: scanRender, contacts: contactsRender, tglists: tglRender,
-  trunksys: trunkRender, settings: renderSettings, keys: keysRender, dstar: dstarRender, digi: renderDigi, theme: renderTheme, stock: renderStock, info: renderInfo };
+  trunksys: trunkRender, settings: renderSettings, keys: keysRender, dstar: dstarRender, digi: renderDigi, pager: renderPager, theme: renderTheme, stock: renderStock, info: renderInfo };
 function renderAll() {
   st.sel = null;
   ST.use(C.modelOf(st.cp));

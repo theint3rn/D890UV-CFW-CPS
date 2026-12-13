@@ -50,6 +50,14 @@ export function m17Defaults() {
   return { src: "", meta: "off", text: "", station: "handheld", rx_hide_text: false, rx_any_can: false };
 }
 export const m17IsDefault = (m) => { const d = m17Defaults(); return !m || Object.keys(d).every((k) => m[k] === d[k]); };
+// POCSAG pager settings (codeplug section 19, cps/codeplug.py PagerSettings / PagerRic)
+export const SEC_PAGER = 19, PAGER_REC = 328, PAGER_VERSION = 1, PAGER_MAX_RICS = 16, PAGER_RIC_MAX = 0x1fffff, PAGER_NAME_LEN = 12;
+export const PAGER_SHOW = ["all", "listed"];          // every message on the channel / only the listed RICs
+export const PAGER_POLARITY = ["auto", "normal", "inverted"];
+export const PAGER_ALERTS = 5;                         // alert tone patterns 1..5 (stock AlertTone)
+export const pagerDefaults = () => ({ show: "all", polarity: "auto", rics: [] });
+export const ricDefaults = () => ({ ric: 0, name: "", funcs: 0xf, alert: 1 });   // funcs 0 = all (radio); alert 0 off, 1..5 tone
+export const pagerIsDefault = (p) => !p || (p.show === "all" && p.polarity === "auto" && !(p.rics || []).length);
 
 /** theme {base, light, select, overrides} -> normalized copy (cps/codeplug.py Theme.normalize) */
 export function normalizeTheme(t) {
@@ -109,7 +117,7 @@ const useModel = (cp) => { if (STOCK && STOCK.use) STOCK.use(modelOf(cp)); };
 export class CodeplugError extends Error {}
 
 export const MODE_FIELDS = {
-  FM: [], DMR: ["cc", "slot", "tg", "contact", "tglist", "trunksys", "vocoder", "key", "tdma_direct"],
+  FM: ["pager"], DMR: ["cc", "slot", "tg", "contact", "tglist", "trunksys", "vocoder", "key", "tdma_direct"],
   P25: ["nac", "tg", "contact", "tglist", "trunksys", "wacn", "sysid", "vocoder", "key"],
   P25P2: ["nac", "slot", "tg", "contact", "tglist", "trunksys", "wacn", "sysid", "vocoder", "key"],
   NXDN: ["ran", "tg", "contact", "tglist", "trunksys", "vocoder", "key", "nxdn_rate"],
@@ -117,7 +125,7 @@ export const MODE_FIELDS = {
   M17: ["m17_can", "m17_dst", "vocoder"],
 };
 export const EXT_DEFAULTS = { talkaround: false, vocoder: "auto", key: null, nxdn_rate: 4800, dgid_tx: null, ysf_mode: "DN",
-  wiresx: false, dstar_rpt: null, tdma_direct: false };
+  wiresx: false, dstar_rpt: null, tdma_direct: false, pager: false };
 export const FM_FIELDS = ["wide", "rx_tone", "tx_tone"];
 export const COMMON_FIELDS = ["name", "rx_hz", "tx_hz", "mode", "trunk", "scan_skip", "power", "scanlist", "talkaround", "stock"];
 
@@ -148,6 +156,7 @@ export function normalizeChannel(c) {
     out[k] = k in c ? c[k] : (k in base ? base[k] : MODE_DEFAULTS[k]);
   }
   if (mode === "DMR" && out.slot !== 1 && out.slot !== 2) out.slot = 1;
+  if (mode === "FM" && out.pager) out.wide = true;      // the radio forces 25 kHz on a pager channel
   return out;
 }
 
@@ -217,6 +226,15 @@ export function fromDict(d) {
   for (const k of Object.keys(d.m17 || {})) if (!(k in md)) throw new CodeplugError(`M17Settings: unknown field(s) ${k}`);
   const m17 = Object.assign(md, d.m17 || {});
   if (!m17IsDefault(m17)) cp.m17 = m17;
+  if (d.pager) {
+    const pd = pagerDefaults(), rd = ricDefaults();
+    for (const k of Object.keys(d.pager)) if (!(k in pd)) throw new CodeplugError(`PagerSettings: unknown field(s) ${k}`);
+    const pg = Object.assign(pd, d.pager, { rics: (d.pager.rics || []).map((r) => {
+      for (const k of Object.keys(r)) if (!(k in rd)) throw new CodeplugError(`PagerRic: unknown field(s) ${k}`);
+      return Object.assign(ricDefaults(), r);
+    }) });
+    if (!pagerIsDefault(pg)) cp.pager = pg;
+  }
   return cp;
 }
 
@@ -318,7 +336,7 @@ function extOf(c) {
   const v = Object.assign({}, EXT_DEFAULTS, c);
   if (Object.keys(EXT_DEFAULTS).every((k) => v[k] === EXT_DEFAULTS[k])) return null;
   const voc = Math.max(0, VOCODERS.indexOf(v.vocoder));
-  return new W().u8(voc).u8((v.talkaround ? 1 : 0) | (v.wiresx ? 2 : 0) | (v.tdma_direct ? 4 : 0)).u8(v.key === null ? NONE8 : v.key)
+  return new W().u8(voc).u8((v.talkaround ? 1 : 0) | (v.wiresx ? 2 : 0) | (v.tdma_direct ? 4 : 0) | (v.pager ? 8 : 0)).u8(v.key === null ? NONE8 : v.key)
     .u8(v.nxdn_rate === 9600 ? 1 : 0).u8(v.dgid_tx === null ? NONE8 : v.dgid_tx).u8(YSF_MODES.indexOf(v.ysf_mode)).u16(ref16(v.dstar_rpt));
 }
 
@@ -395,6 +413,17 @@ export function encode(cp, forRadio = true) {
     recs[SEC_M17] = [new W().str(m.src, 9).u8(M17_META.indexOf(m.meta)).u8((m.rx_hide_text ? 1 : 0) | (m.rx_any_can ? 2 : 0))
       .u8(M17_STATIONS[m.station]).str(m.text, 52).bytes()];
   }
+  if (!pagerIsDefault(cp.pager)) {
+    const p = Object.assign(pagerDefaults(), cp.pager), rics = (p.rics || []).slice(0, PAGER_MAX_RICS);
+    const w = new W().u8(PAGER_VERSION).u8(PAGER_SHOW.indexOf(p.show)).u8(PAGER_POLARITY.indexOf(p.polarity)).u8(rics.length).u32(0);
+    for (const r0 of rics) {
+      const r = Object.assign(ricDefaults(), r0);
+      w.u32((r.ric & PAGER_RIC_MAX) >>> 0).u8(r.funcs & 0xf).u8(r.alert & 0xff).str(r.name, PAGER_NAME_LEN).u16(0);
+    }
+    const b = w.bytes(), rec = new Uint8Array(PAGER_REC);
+    rec.set(b.subarray(0, PAGER_REC));
+    order.push(SEC_PAGER); recs[SEC_PAGER] = [rec];
+  }
   useModel(cp);
   const stockB = STOCK ? STOCK.encodeStock(cp, forRadio) : new Uint8Array(0);
   if (stockB.length) { order.push(SEC_STOCK); recs[SEC_STOCK] = [stockB]; }
@@ -417,6 +446,7 @@ export function encode(cp, forRadio = true) {
     else if (sid === SEC_USERDB) dir.u16(sid).u16(USER_REC).u32(recs[sid].length).u32(off + blen).u32(0);
     else if (sid === SEC_THEME) dir.u16(sid).u16(TH.REC_SIZE).u32(1).u32(off + blen).u32(0);
     else if (sid === SEC_M17) dir.u16(sid).u16(64).u32(1).u32(off + blen).u32(0);
+    else if (sid === SEC_PAGER) dir.u16(sid).u16(PAGER_REC).u32(1).u32(off + blen).u32(0);
     else dir.u16(sid).u16(REC_SIZE[sid]).u32(recs[sid].length).u32(off + blen).u32(0);
     for (const r of recs[sid]) body.push(r);
     const p = (4 - (n % 4)) % 4;
@@ -556,7 +586,7 @@ export function decode(b) {
     const q = dv(r), i = q.getUint16(0, true);
     if (i >= cp.channels.length) continue;
     const c = cp.channels[i];
-    const ext = { vocoder: VOCODERS[r[2]] || "auto", talkaround: !!(r[3] & 1), wiresx: !!(r[3] & 2), tdma_direct: !!(r[3] & 4), key: r[4] === NONE8 ? null : r[4],
+    const ext = { vocoder: VOCODERS[r[2]] || "auto", talkaround: !!(r[3] & 1), wiresx: !!(r[3] & 2), tdma_direct: !!(r[3] & 4), pager: !!(r[3] & 8) && c.mode === "FM", key: r[4] === NONE8 ? null : r[4],
       nxdn_rate: r[5] ? 9600 : 4800, dgid_tx: r[6] === NONE8 ? null : r[6], ysf_mode: YSF_MODES[r[7]] || "DN", dstar_rpt: unref16(q.getUint16(8, true)) };
     cp.channels[i] = normalizeChannel(Object.assign({}, c, ext));
   }
@@ -584,6 +614,17 @@ export function decode(b) {
     const m = { src: cstr(r, 0, 9), meta: M17_META[r[9]] || "off", text: cstr(r, 12, 52), station: st || "other",
       rx_hide_text: !!(r[10] & 1), rx_any_can: !!(r[10] & 2) };
     if (!m17IsDefault(m)) cp.m17 = m;
+  }
+  if (secs[SEC_PAGER] && secs[SEC_PAGER].length) {
+    const r = secs[SEC_PAGER][0];
+    if (r.length === PAGER_REC && r[0] === PAGER_VERSION) {       // another layout version: radio defaults
+      const q = dv(r), p = { show: PAGER_SHOW[r[1]] || "all", polarity: PAGER_POLARITY[r[2]] || "auto", rics: [] };
+      for (let k = 0; k < Math.min(r[3], PAGER_MAX_RICS); k++) {
+        const o = 8 + 20 * k;
+        p.rics.push({ ric: q.getUint32(o, true) & PAGER_RIC_MAX, name: cstr(r, o + 6, PAGER_NAME_LEN), funcs: r[o + 4] & 0xf, alert: r[o + 5] });
+      }
+      if (!pagerIsDefault(p)) cp.pager = p;
+    }
   }
   useModel(cp);
   if (secs[SEC_STOCK] && STOCK) STOCK.decodeStock(secs[SEC_STOCK][0], cp);
@@ -687,6 +728,10 @@ export function validate(cp) {
     if (c.talkaround && !c.tx_hz) warn(w, "talkaround on an RX-only channel");
     if (c.mode === "DMR" && c.tdma_direct && c.tx_hz && c.tx_hz !== c.rx_hz && !c.talkaround)
       warn(w, "TDMA direct on a duplex channel (simplex or talkaround only)");
+    if (c.pager) {
+      if (c.mode !== "FM") err(w, `pager option on a ${c.mode} channel (FM only)`);
+      else if (c.tx_hz) warn(w, `pager channel is RX only: TX ${mhz5(c.tx_hz)} MHz is never used (set TX 0)`);
+    }
     if (c.trunk && !["DMR", "P25", "P25P2", "NXDN"].includes(c.mode)) err(w, `trunk flag on a ${c.mode} channel`);
     if (c.mode === "DMR") {
       if (!(c.cc >= 0 && c.cc <= 15)) err(w, `colour code ${c.cc} (0..15)`);
@@ -801,6 +846,22 @@ export function validate(cp) {
   if (m.text.length > 52 || /[^ -~]/.test(m.text)) err("m17", "META text: up to 52 printable ASCII characters");
   if (!(m.station in M17_STATIONS)) err("m17", `GNSS station type ${pyr(m.station)} (${Object.keys(M17_STATIONS).join(", ")})`);
   if (m.meta === "text" && !m.text) warn("m17", "META text selected but the text is empty: nothing is sent");
+  const pg = Object.assign(pagerDefaults(), cp.pager || {}), rics = pg.rics || [];
+  if (!PAGER_SHOW.includes(pg.show)) err("pager", `show ${pyr(pg.show)} (${PAGER_SHOW.join(", ")})`);
+  if (!PAGER_POLARITY.includes(pg.polarity)) err("pager", `polarity ${pyr(pg.polarity)} (${PAGER_POLARITY.join(", ")})`);
+  if (rics.length > PAGER_MAX_RICS) err("pager", `${rics.length} RICs (at most ${PAGER_MAX_RICS})`);
+  const seen = new Set();
+  rics.forEach((r, k) => {
+    const w = `pager RIC ${k + 1}`;
+    if (!Number.isInteger(r.ric) || !(r.ric >= 0 && r.ric <= PAGER_RIC_MAX)) err(w, `RIC ${pyr(r.ric)} (0..${PAGER_RIC_MAX})`);
+    else if (seen.has(r.ric)) warn(w, `RIC ${r.ric} listed twice`);
+    else if (r.ric < 8 && Number.isInteger(r.funcs) && (r.funcs & 1 || r.funcs === 0)) warn(w, `RIC ${r.ric} function A (0) is the all-zero codeword: never received`);
+    seen.add(r.ric);
+    if (r.name.length > PAGER_NAME_LEN || /[^ -~]/.test(r.name)) err(w, `name ${pyr(r.name)}: up to ${PAGER_NAME_LEN} printable ASCII characters`);
+    if (!Number.isInteger(r.funcs) || !(r.funcs >= 0 && r.funcs <= 15)) err(w, `function mask ${pyr(r.funcs)} (0..15)`);
+    if (!Number.isInteger(r.alert) || !(r.alert >= 0 && r.alert <= PAGER_ALERTS)) err(w, `alert ${pyr(r.alert)} (0 off, 1..${PAGER_ALERTS} alert tone)`);
+  });
+  if (pg.show === "listed" && !rics.length) warn("pager", "show listed RICs only, but no RIC is listed: no message is shown");
   if (cp.theme) {
     try { for (const m of themeColors(normalizeTheme(cp.theme)).warnings) warn("theme", m); } catch (e) { err("theme", e.message); }
   }
@@ -859,6 +920,12 @@ export function diff(old, neu, limit = 400) {
         out.push(`~ ${label} ${fmtv("", y.name || "")}: ` + ks.filter((k) => !same(x[k], y[k])).map((k) => `${k} ${fmtv(k, x[k])}->${fmtv(k, y[k])}`).join(", "));
       }
     }
+  }
+  const pa = a.pager || pagerDefaults(), pb = b.pager || pagerDefaults();
+  if (!same(pa, pb)) {
+    const ch = ["show", "polarity"].filter((k) => pa[k] !== pb[k]).map((k) => `${k} ${pyr(pa[k])}->${pyr(pb[k])}`);
+    if (!same(pa.rics, pb.rics)) ch.push(`RICs ${pa.rics.length}->${pb.rics.length}`);
+    out.push(`~ pager: ${ch.join(", ")}`);
   }
   if (out.length > limit) { const n = out.length; out.length = limit; out.push(`... ${n - limit} more changes`); }
   return out;

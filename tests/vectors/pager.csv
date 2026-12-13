@@ -1,0 +1,6 @@
+name,rx_mhz,tx_mhz,mode,bw,power,rx_tone,tx_tone,cc,slot,tg,contact,nac,wacn,sysid,ran,dgid,ur,rpt1,rpt2,trunk,scanlist,zone,m17_can,m17_dst,m17_voice,pager
+2M CALL,146.52000,146.52000,FM,25,high,,,,,,,,,,,,,,,,,,,,,
+70CM CALL,446.00000,446.00000,FM,25,high,,,,,,,,,,,,,,,,,,,,,
+PAGER 439.9875,439.98750,0,FM,25,high,,,,,,,,,,,,,,,,,,,,,1
+PAGER TX SET,153.35000,153.35000,FM,25,high,,,,,,,,,,,,,,,,,,,,,1
+FM WIDE,145.50000,145.50000,FM,25,high,,,,,,,,,,,,,,,,,,,,,

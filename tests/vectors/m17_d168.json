@@ -60,7 +60,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": null,
-   "tx_tone": null
+   "tx_tone": null,
+   "pager": false
   },
   {
    "name": "70CM CALL",
@@ -74,7 +75,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": null,
-   "tx_tone": null
+   "tx_tone": null,
+   "pager": false
   },
   {
    "name": "M17 3200",

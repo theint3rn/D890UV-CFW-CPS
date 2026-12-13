@@ -64,7 +64,8 @@
    },
    "wide": true,
    "rx_tone": null,
-   "tx_tone": null
+   "tx_tone": null,
+   "pager": false
   },
   {
    "name": "70CM CALL",
@@ -78,7 +79,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": null,
-   "tx_tone": null
+   "tx_tone": null,
+   "pager": false
   },
   {
    "name": "RPT",
@@ -92,7 +94,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": "103.5",
-   "tx_tone": "D023N"
+   "tx_tone": "D023N",
+   "pager": false
   },
   {
    "name": "DMR TG91",

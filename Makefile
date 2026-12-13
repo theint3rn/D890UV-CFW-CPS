@@ -8,6 +8,7 @@
 #   make web           serve the web CPS on http://localhost:8000/
 #   make web-test      headless browser test, in-page demo radio (needs playwright-core on NODE_PATH + chromium)
 #   make web-emu-test  web CPS -> ws_bridge.py -> Renode round trip
+#   make pager-web-test  Pager (POCSAG) page in headless Chromium (CDP, no npm packages)
 #   make theme-web-test  Colour Theme page in headless Chromium (CDP, no npm packages)
 PY ?= python3
 test:
@@ -15,17 +16,19 @@ test:
 vectors:
 	$(PY) tests/make_vectors.py
 emu-test:
-	$(PY) tools/emu_roundtrip.py
+	$(PY) tools/emu_roundtrip.py --pager-from tests/vectors/pager.json
 emu-test-d168:
-	$(PY) tools/emu_roundtrip.py --model D168UV --monitor 1371 --uart 3491
+	$(PY) tools/emu_roundtrip.py --model D168UV --monitor 1371 --uart 3491 --pager-from tests/vectors/pager.json
 web:
 	cd web && $(PY) -m http.server 8000 --bind 127.0.0.1
 web-test:
 	node web/test/browser_test.mjs
 web-emu-test:
 	$(PY) tools/web_emu_test.py
+pager-web-test:
+	node web/test/pager_page_test.mjs
 theme-web-test:
 	node web/test/theme_page_test.mjs
 examples:
 	$(PY) tools/make_synth.py
-.PHONY: test vectors emu-test emu-test-d168 web web-test web-emu-test theme-web-test examples
+.PHONY: test vectors emu-test emu-test-d168 web web-test web-emu-test pager-web-test theme-web-test examples

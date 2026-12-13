@@ -40,6 +40,13 @@ def diff(old, new, limit=400):
                 ch = ["%s %s->%s" % (k, _fmt(k, x.get(k)), _fmt(k, y.get(k)))
                       for k in sorted(set(x) | set(y)) if x.get(k) != y.get(k)]
                 out.append("~ %s %r: %s" % (label, y.get("name", ""), ", ".join(ch)))
+    pa = a.get("pager") or {"show": "all", "polarity": "auto", "rics": []}
+    pb = b.get("pager") or {"show": "all", "polarity": "auto", "rics": []}
+    if pa != pb:
+        ch = ["%s %r->%r" % (k, pa[k], pb[k]) for k in ("show", "polarity") if pa[k] != pb[k]]
+        if pa["rics"] != pb["rics"]:
+            ch.append("RICs %d->%d" % (len(pa["rics"]), len(pb["rics"])))
+        out.append("~ pager: %s" % ", ".join(ch))
     if len(out) > limit:
         n = len(out)
         out = out[:limit] + ["... %d more changes" % (n - limit)]

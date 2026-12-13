@@ -6,7 +6,7 @@ from . import codeplug as C, stock as ST
 
 def _detail(c):
     if c.mode == "FM":
-        return "%s%s%s" % ("25k" if c.wide else "12.5k", " T" + c.tx_tone if c.tx_tone else "", " R" + c.rx_tone if c.rx_tone else "")
+        return "%s%s%s%s" % ("PAGER RX only " if c.pager else "", "25k" if c.wide else "12.5k", " T" + c.tx_tone if c.tx_tone else "", " R" + c.rx_tone if c.rx_tone else "")
     if c.mode == "DMR":
         return "CC%d TS%d TG%d%s" % (c.cc, c.slot, c.tg, " T3" if c.trunk else "")
     if c.mode in ("P25", "P25P2"):

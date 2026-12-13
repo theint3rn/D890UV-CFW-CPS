@@ -64,7 +64,8 @@
    },
    "wide": false,
    "rx_tone": null,
-   "tx_tone": null
+   "tx_tone": null,
+   "pager": false
   },
   {
    "name": "Simplex 2",
@@ -78,7 +79,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": null,
-   "tx_tone": null
+   "tx_tone": null,
+   "pager": false
   },
   {
    "name": "Simplex 3",
@@ -92,7 +94,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": null,
-   "tx_tone": null
+   "tx_tone": null,
+   "pager": false
   },
   {
    "name": "Simplex 4",
@@ -106,7 +109,8 @@
    "talkaround": false,
    "wide": false,
    "rx_tone": null,
-   "tx_tone": null
+   "tx_tone": null,
+   "pager": false
   },
   {
    "name": "Simplex 5",
@@ -120,7 +124,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": null,
-   "tx_tone": null
+   "tx_tone": null,
+   "pager": false
   },
   {
    "name": "Simplex 6",
@@ -134,7 +139,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": null,
-   "tx_tone": null
+   "tx_tone": null,
+   "pager": false
   },
   {
    "name": "Simplex 7",
@@ -148,7 +154,8 @@
    "talkaround": false,
    "wide": false,
    "rx_tone": null,
-   "tx_tone": null
+   "tx_tone": null,
+   "pager": false
   },
   {
    "name": "Simplex 8",
@@ -162,7 +169,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": null,
-   "tx_tone": null
+   "tx_tone": null,
+   "pager": false
   },
   {
    "name": "Simplex 9",
@@ -176,7 +184,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": null,
-   "tx_tone": null
+   "tx_tone": null,
+   "pager": false
   },
   {
    "name": "Simplex 10",
@@ -190,7 +199,8 @@
    "talkaround": false,
    "wide": false,
    "rx_tone": null,
-   "tx_tone": null
+   "tx_tone": null,
+   "pager": false
   },
   {
    "name": "Simplex 11",
@@ -204,7 +214,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": null,
-   "tx_tone": null
+   "tx_tone": null,
+   "pager": false
   },
   {
    "name": "Simplex 12",
@@ -218,7 +229,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": null,
-   "tx_tone": null
+   "tx_tone": null,
+   "pager": false
   },
   {
    "name": "Simplex 13",
@@ -232,7 +244,8 @@
    "talkaround": false,
    "wide": false,
    "rx_tone": null,
-   "tx_tone": null
+   "tx_tone": null,
+   "pager": false
   },
   {
    "name": "Simplex 14",
@@ -246,7 +259,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": null,
-   "tx_tone": null
+   "tx_tone": null,
+   "pager": false
   },
   {
    "name": "Simplex 15",
@@ -260,7 +274,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": null,
-   "tx_tone": null
+   "tx_tone": null,
+   "pager": false
   },
   {
    "name": "Simplex 16",
@@ -274,7 +289,8 @@
    "talkaround": false,
    "wide": false,
    "rx_tone": null,
-   "tx_tone": null
+   "tx_tone": null,
+   "pager": false
   },
   {
    "name": "Simplex 17",
@@ -288,7 +304,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": null,
-   "tx_tone": null
+   "tx_tone": null,
+   "pager": false
   },
   {
    "name": "Simplex 18",
@@ -302,7 +319,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": null,
-   "tx_tone": null
+   "tx_tone": null,
+   "pager": false
   },
   {
    "name": "Simplex 19",
@@ -316,7 +334,8 @@
    "talkaround": false,
    "wide": false,
    "rx_tone": null,
-   "tx_tone": null
+   "tx_tone": null,
+   "pager": false
   },
   {
    "name": "Simplex 20",
@@ -330,7 +349,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": null,
-   "tx_tone": null
+   "tx_tone": null,
+   "pager": false
   },
   {
    "name": "Simplex 21",
@@ -344,7 +364,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": null,
-   "tx_tone": null
+   "tx_tone": null,
+   "pager": false
   },
   {
    "name": "Simplex 22",
@@ -358,7 +379,8 @@
    "talkaround": false,
    "wide": false,
    "rx_tone": null,
-   "tx_tone": null
+   "tx_tone": null,
+   "pager": false
   },
   {
    "name": "Simplex 23",
@@ -372,7 +394,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": null,
-   "tx_tone": null
+   "tx_tone": null,
+   "pager": false
   },
   {
    "name": "Simplex 24",
@@ -386,7 +409,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": null,
-   "tx_tone": null
+   "tx_tone": null,
+   "pager": false
   },
   {
    "name": "Simplex 25",
@@ -400,7 +424,8 @@
    "talkaround": false,
    "wide": false,
    "rx_tone": null,
-   "tx_tone": null
+   "tx_tone": null,
+   "pager": false
   },
   {
    "name": "Simplex 26",
@@ -414,7 +439,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": null,
-   "tx_tone": null
+   "tx_tone": null,
+   "pager": false
   },
   {
    "name": "Simplex 27",
@@ -428,7 +454,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": null,
-   "tx_tone": null
+   "tx_tone": null,
+   "pager": false
   },
   {
    "name": "Simplex 28",
@@ -442,7 +469,8 @@
    "talkaround": false,
    "wide": false,
    "rx_tone": null,
-   "tx_tone": null
+   "tx_tone": null,
+   "pager": false
   },
   {
    "name": "Simplex 29",
@@ -456,7 +484,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": null,
-   "tx_tone": null
+   "tx_tone": null,
+   "pager": false
   },
   {
    "name": "Simplex 30",
@@ -470,7 +499,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": null,
-   "tx_tone": null
+   "tx_tone": null,
+   "pager": false
   },
   {
    "name": "Simplex 31",
@@ -484,7 +514,8 @@
    "talkaround": false,
    "wide": false,
    "rx_tone": null,
-   "tx_tone": null
+   "tx_tone": null,
+   "pager": false
   },
   {
    "name": "Simplex 32",
@@ -498,7 +529,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": null,
-   "tx_tone": null
+   "tx_tone": null,
+   "pager": false
   },
   {
    "name": "Simplex 33",
@@ -512,7 +544,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": null,
-   "tx_tone": null
+   "tx_tone": null,
+   "pager": false
   },
   {
    "name": "Simplex 34",
@@ -526,7 +559,8 @@
    "talkaround": false,
    "wide": false,
    "rx_tone": null,
-   "tx_tone": null
+   "tx_tone": null,
+   "pager": false
   },
   {
    "name": "Simplex 35",
@@ -540,7 +574,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": null,
-   "tx_tone": null
+   "tx_tone": null,
+   "pager": false
   },
   {
    "name": "Simplex 36",
@@ -554,7 +589,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": null,
-   "tx_tone": null
+   "tx_tone": null,
+   "pager": false
   },
   {
    "name": "Simplex 37",
@@ -568,7 +604,8 @@
    "talkaround": false,
    "wide": false,
    "rx_tone": null,
-   "tx_tone": null
+   "tx_tone": null,
+   "pager": false
   },
   {
    "name": "Simplex 38",
@@ -582,7 +619,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": null,
-   "tx_tone": null
+   "tx_tone": null,
+   "pager": false
   },
   {
    "name": "Simplex 39",
@@ -596,7 +634,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": null,
-   "tx_tone": null
+   "tx_tone": null,
+   "pager": false
   },
   {
    "name": "Simplex 40",
@@ -610,7 +649,8 @@
    "talkaround": false,
    "wide": false,
    "rx_tone": null,
-   "tx_tone": null
+   "tx_tone": null,
+   "pager": false
   },
   {
    "name": "Rpt A1",
@@ -624,7 +664,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": null,
-   "tx_tone": "67.0"
+   "tx_tone": "67.0",
+   "pager": false
   },
   {
    "name": "Rpt A2",
@@ -638,7 +679,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": "88.5",
-   "tx_tone": "88.5"
+   "tx_tone": "88.5",
+   "pager": false
   },
   {
    "name": "Rpt A3",
@@ -652,7 +694,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": null,
-   "tx_tone": "100.0"
+   "tx_tone": "100.0",
+   "pager": false
   },
   {
    "name": "Rpt A4",
@@ -666,7 +709,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": "103.5",
-   "tx_tone": "103.5"
+   "tx_tone": "103.5",
+   "pager": false
   },
   {
    "name": "Rpt A5",
@@ -680,7 +724,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": null,
-   "tx_tone": "107.2"
+   "tx_tone": "107.2",
+   "pager": false
   },
   {
    "name": "Rpt A6",
@@ -694,7 +739,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": "110.9",
-   "tx_tone": "110.9"
+   "tx_tone": "110.9",
+   "pager": false
   },
   {
    "name": "Rpt A7",
@@ -708,7 +754,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": null,
-   "tx_tone": "123.0"
+   "tx_tone": "123.0",
+   "pager": false
   },
   {
    "name": "Rpt A8",
@@ -722,7 +769,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": "127.3",
-   "tx_tone": "127.3"
+   "tx_tone": "127.3",
+   "pager": false
   },
   {
    "name": "Rpt A9",
@@ -736,7 +784,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": null,
-   "tx_tone": "131.8"
+   "tx_tone": "131.8",
+   "pager": false
   },
   {
    "name": "Rpt A10",
@@ -750,7 +799,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": "146.2",
-   "tx_tone": "146.2"
+   "tx_tone": "146.2",
+   "pager": false
   },
   {
    "name": "Rpt A11",
@@ -764,7 +814,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": null,
-   "tx_tone": "D023N"
+   "tx_tone": "D023N",
+   "pager": false
   },
   {
    "name": "Rpt A12",
@@ -778,7 +829,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": "D754I",
-   "tx_tone": "D754I"
+   "tx_tone": "D754I",
+   "pager": false
   },
   {
    "name": "Rpt A13",
@@ -792,7 +844,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": null,
-   "tx_tone": "67.0"
+   "tx_tone": "67.0",
+   "pager": false
   },
   {
    "name": "Rpt A14",
@@ -806,7 +859,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": "88.5",
-   "tx_tone": "88.5"
+   "tx_tone": "88.5",
+   "pager": false
   },
   {
    "name": "Rpt A15",
@@ -820,7 +874,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": null,
-   "tx_tone": "100.0"
+   "tx_tone": "100.0",
+   "pager": false
   },
   {
    "name": "Rpt A16",
@@ -834,7 +889,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": "103.5",
-   "tx_tone": "103.5"
+   "tx_tone": "103.5",
+   "pager": false
   },
   {
    "name": "Rpt A17",
@@ -848,7 +904,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": null,
-   "tx_tone": "107.2"
+   "tx_tone": "107.2",
+   "pager": false
   },
   {
    "name": "Rpt A18",
@@ -862,7 +919,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": "110.9",
-   "tx_tone": "110.9"
+   "tx_tone": "110.9",
+   "pager": false
   },
   {
    "name": "Rpt A19",
@@ -876,7 +934,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": null,
-   "tx_tone": "123.0"
+   "tx_tone": "123.0",
+   "pager": false
   },
   {
    "name": "Rpt A20",
@@ -890,7 +949,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": "127.3",
-   "tx_tone": "127.3"
+   "tx_tone": "127.3",
+   "pager": false
   },
   {
    "name": "Rpt B1",
@@ -904,7 +964,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": null,
-   "tx_tone": "131.8"
+   "tx_tone": "131.8",
+   "pager": false
   },
   {
    "name": "Rpt B2",
@@ -918,7 +979,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": "146.2",
-   "tx_tone": "146.2"
+   "tx_tone": "146.2",
+   "pager": false
   },
   {
    "name": "Rpt B3",
@@ -932,7 +994,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": null,
-   "tx_tone": "D023N"
+   "tx_tone": "D023N",
+   "pager": false
   },
   {
    "name": "Rpt B4",
@@ -946,7 +1009,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": "D754I",
-   "tx_tone": "D754I"
+   "tx_tone": "D754I",
+   "pager": false
   },
   {
    "name": "Rpt B5",
@@ -960,7 +1024,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": null,
-   "tx_tone": "67.0"
+   "tx_tone": "67.0",
+   "pager": false
   },
   {
    "name": "Rpt B6",
@@ -974,7 +1039,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": "88.5",
-   "tx_tone": "88.5"
+   "tx_tone": "88.5",
+   "pager": false
   },
   {
    "name": "Rpt B7",
@@ -988,7 +1054,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": null,
-   "tx_tone": "100.0"
+   "tx_tone": "100.0",
+   "pager": false
   },
   {
    "name": "Rpt B8",
@@ -1002,7 +1069,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": "103.5",
-   "tx_tone": "103.5"
+   "tx_tone": "103.5",
+   "pager": false
   },
   {
    "name": "Rpt B9",
@@ -1016,7 +1084,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": null,
-   "tx_tone": "107.2"
+   "tx_tone": "107.2",
+   "pager": false
   },
   {
    "name": "Rpt B10",
@@ -1030,7 +1099,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": "110.9",
-   "tx_tone": "110.9"
+   "tx_tone": "110.9",
+   "pager": false
   },
   {
    "name": "Rpt B11",
@@ -1044,7 +1114,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": null,
-   "tx_tone": "123.0"
+   "tx_tone": "123.0",
+   "pager": false
   },
   {
    "name": "Rpt B12",
@@ -1058,7 +1129,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": "127.3",
-   "tx_tone": "127.3"
+   "tx_tone": "127.3",
+   "pager": false
   },
   {
    "name": "Rpt B13",
@@ -1072,7 +1144,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": null,
-   "tx_tone": "131.8"
+   "tx_tone": "131.8",
+   "pager": false
   },
   {
    "name": "Rpt B14",
@@ -1086,7 +1159,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": "146.2",
-   "tx_tone": "146.2"
+   "tx_tone": "146.2",
+   "pager": false
   },
   {
    "name": "Rpt B15",
@@ -1100,7 +1174,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": null,
-   "tx_tone": "D023N"
+   "tx_tone": "D023N",
+   "pager": false
   },
   {
    "name": "Rpt B16",
@@ -1114,7 +1189,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": "D754I",
-   "tx_tone": "D754I"
+   "tx_tone": "D754I",
+   "pager": false
   },
   {
    "name": "Rpt B17",
@@ -1128,7 +1204,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": null,
-   "tx_tone": "67.0"
+   "tx_tone": "67.0",
+   "pager": false
   },
   {
    "name": "Rpt B18",
@@ -1142,7 +1219,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": "88.5",
-   "tx_tone": "88.5"
+   "tx_tone": "88.5",
+   "pager": false
   },
   {
    "name": "Rpt B19",
@@ -1156,7 +1234,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": null,
-   "tx_tone": "100.0"
+   "tx_tone": "100.0",
+   "pager": false
   },
   {
    "name": "Rpt B20",
@@ -1170,7 +1249,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": "103.5",
-   "tx_tone": "103.5"
+   "tx_tone": "103.5",
+   "pager": false
   },
   {
    "name": "RX only 1",
@@ -1184,7 +1264,8 @@
    "talkaround": false,
    "wide": true,
    "rx_tone": null,
-   "tx_tone": null
+   "tx_tone": null,
+   "pager": false
   },
   {
    "name": "ALP Local",

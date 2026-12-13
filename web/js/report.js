@@ -2,7 +2,7 @@
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const mhz = (hz) => (hz / 1e6).toFixed(5);
 function detail(c) {
-  if (c.mode === "FM") return (c.wide ? "25k" : "12.5k") + (c.tx_tone ? " T" + c.tx_tone : "") + (c.rx_tone ? " R" + c.rx_tone : "");
+  if (c.mode === "FM") return (c.pager ? "PAGER RX only " : "") + (c.wide ? "25k" : "12.5k") + (c.tx_tone ? " T" + c.tx_tone : "") + (c.rx_tone ? " R" + c.rx_tone : "");
   if (c.mode === "DMR") return `CC${c.cc} TS${c.slot} TG${c.tg}${c.trunk ? " T3" : ""}`;
   if (c.mode === "P25" || c.mode === "P25P2") return `NAC ${c.nac.toString(16).toUpperCase().padStart(3, "0")} TG${c.tg}${c.trunk ? " TRUNK" : ""}`;
   if (c.mode === "NXDN") return `RAN${c.ran} G${c.tg} ${c.nxdn_rate}`;
