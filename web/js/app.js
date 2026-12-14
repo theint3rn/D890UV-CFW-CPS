@@ -128,7 +128,7 @@ function renderChannels() {
   const tb = $("#chTable tbody");
   const rows = [];
   st.cp.channels.forEach((c, i) => {
-    if (f && !(`${c.name} ${mhz(c.rx_hz)} ${c.mode}`.toLowerCase().includes(f))) return;
+    if (f && !(`${c.name} ${mhz(c.rx_hz)} ${c.mode}${c.pager ? " pager" : ""}`.toLowerCase().includes(f))) return;
     rows.push(chRow(c, i));
   });
   tb.replaceChildren(...rows);
@@ -208,6 +208,12 @@ function renderEditor(modeOverride) {
       el("button", { type: "submit", className: "primary", id: "chApply" }, "Apply")),
     el("div", { className: "msg", id: "chMsg" }));
   st.draft = null;
+  const pg = form.elements.pager, wd = form.elements.wide;
+  if (pg && wd) {                     // pager channel: always 25 kHz, RX only (normalizeChannel forces wide; TX is warned)
+    const sync = () => { if (pg.checked) wd.checked = true; wd.disabled = pg.checked; };
+    pg.addEventListener("change", sync); sync();
+    if (c.mode === "FM" && c.pager && c.tx_hz) $("#chMsg").textContent = `warning: pager channel is RX only: TX ${mhz(c.tx_hz)} MHz is never used (set TX 0)`;
+  }
 }
 function readCommon() {
   const f = $("#chForm");
@@ -230,7 +236,8 @@ $("#chForm").addEventListener("submit", (e) => {
     const ch = C.normalizeChannel(c);
     ST.renameChannelRefs(st.cp, ST.channelKey(st.cp.channels[i]), ST.channelKey(ch));
     const tmp = Object.assign({}, st.cp, { channels: [ch], zones: [], stock: undefined, settings: Object.assign({}, st.cp.settings, { start_channel: null }) });
-    const errs = C.errors(C.validate(tmp)).filter((x) => x.where.startsWith("ch ")).map((x) => x.msg);
+    const iss = C.validate(tmp).filter((x) => x.where.startsWith("ch "));
+    const errs = C.errors(iss).map((x) => x.msg).concat(iss.filter((x) => x.level !== "error" && x.msg.startsWith("pager")).map((x) => "warning: " + x.msg));
     st.cp.channels[i] = ch;
     setDirty();
     renderChannels();

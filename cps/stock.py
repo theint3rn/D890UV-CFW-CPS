@@ -598,10 +598,11 @@ def _put(row, col, v):
 # the spare zero bytes at the end of section 10: a marker entry (table 0xEE), edit entries, then a 4-byte CRC fix entry
 # (0xEF) that keeps the header CRC valid. Tables: 21 OptionalSetting (stock value, applied like any entry: the last
 # one wins), 0xE0 cfw settings record (col = key slot 0..5 -> settings.keys[col] = KEY_FUNCS[value], 8 start zone,
-# 9 start channel), 0xE2 cfw channel field (col 0 = TX power index, row = channel). Decoding folds them into the model,
-# so the next write puts them in their normal places and the journal is empty again.
+# 9 start channel), 0xE2 cfw channel field (col 0 = TX power index, col 1 = pager option 0/1, row = channel), 0xE3 pager
+# settings edited in the radio (col 0 row 0: the whole section 19 record, binary; the last one wins). Decoding folds them
+# into the model, so the next write puts them in their normal places and the journal is empty again.
 STOCK_SPARE = 1024
-JT_SETTINGS, JT_CHANNEL, JT_MARK, JT_CRCFIX = 0xE0, 0xE2, 0xEE, 0xEF
+JT_SETTINGS, JT_CHANNEL, JT_PAGER, JT_MARK, JT_CRCFIX = 0xE0, 0xE2, 0xE3, 0xEE, 0xEF
 
 
 def _journal_edit(cp, tid, col, row, v):
@@ -626,6 +627,10 @@ def _journal_edit(cp, tid, col, row, v):
         cp.settings.keys = keys
     elif tid == JT_CHANNEL and col == 0 and row < len(cp.channels) and 0 <= n < len(C.POWERS):
         cp.channels[row].power = C.POWERS[n]
+    elif tid == JT_CHANNEL and col == 1 and row < len(cp.channels) and cp.channels[row].mode == "FM" and n in (0, 1):
+        cp.channels[row].pager = n == 1      # pager channel switched in the radio
+        if n == 1:
+            cp.channels[row].wide = True
 
 
 def decode_stock(data, cp):
@@ -633,6 +638,7 @@ def decode_stock(data, cp):
     use(getattr(cp, "model", None))
     p = 0
     lists = {}
+    jpager = None
     while p + 6 <= len(data):
         a = (p + 3) & ~3
         if p % 4 and a < len(data) and 0xE0 <= data[a] < 0xF0 and not any(data[p:a]):
@@ -643,6 +649,10 @@ def decode_stock(data, cp):
             break
         v = data[p + 6:p + 6 + ln].decode("latin1")
         p += 6 + ln
+        if tid == JT_PAGER:                 # pager record edited in the radio (binary): the last one counts
+            if col == 0 and ln == 328:
+                jpager = v.encode("latin1")
+            continue
         if 0xE0 <= tid < 0xF0:              # radio edits journal
             _journal_edit(cp, tid, col, row, v)
             continue
@@ -666,6 +676,11 @@ def decode_stock(data, cp):
             cp.stock[t] = lists[t]
         else:
             _put(lists[t][row], col, v)
+    if jpager is not None:                  # as cfwcp_journal_pager(): the last 0xE3 record, if its version is known;
+        from . import codeplug as C         # else section 19 stays
+        pg = C._dec_pager(jpager)
+        if pg is not None:
+            cp.pager = pg
     return cp
 
 

@@ -118,6 +118,13 @@ def pager_vectors(out=OUT):
     put("pager_d168", pager_cp("D168UV"))
     open(os.path.join(out, "pager_rics.csv"), "w", newline="").write(import_csv.export_rics(pager_cp()))
     open(os.path.join(out, "pager.csv"), "w").write(import_csv.export_csv(pager_cp()))
+    # pager settings / pager option edited in the radio (journal 0xE3 / 0xE2 col 1) -> JS decode must equal Python
+    from test_journal import pager_journal
+    for nm, model, bad in (("pager_journal", "D890UV", False), ("pager_journal_d168", "D168UV", False),
+                           ("pager_journal_bad", "D890UV", True)):
+        b = pager_journal(model, bad)[1]
+        open(os.path.join(out, nm + ".bin"), "wb").write(b)
+        open(os.path.join(out, nm + ".decoded.json"), "w").write(C.dumps_json(C.decode(b)))
     # RIC CSV written by hand: letters, "all", yes/no, BOM, CRLF, blank line, extra column -> pager_rics_in.json
     t = ("\ufeffric,name,functions,alert,comment\r\n1234567,Home,AD,yes,x\r\n42,,,,\r\n\r\n"
          "2097151,All call,all,no,\r\n7,\"Comma, name\",0 3,off,\r\n8,tone,-,4,\r\n")

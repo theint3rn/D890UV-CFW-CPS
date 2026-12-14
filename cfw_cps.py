@@ -15,7 +15,9 @@
                                                 colour theme: palette (RGB565 + how the panel shows it), contrast fixes
                                                 and warnings; --codeplug writes it into a codeplug file (section 17)
   cfw_cps.py pager FILE [--show all|listed] [--polarity auto|normal|inverted] [--import RICS.csv [--append]]
-                    [--export RICS.csv] [--clear]   POCSAG pager settings + RIC list (section 19); no option = list them
+                    [--export RICS.csv] [--clear] [--add RIC[,NAME[,FUNCS[,ALERT]]]] [--remove RIC]
+                    [--channel-on N] [--channel-off N]   POCSAG pager settings, RIC list (section 19) and pager
+                                                channels (FM, RX only, 25 kHz); no option = list them
 An .rdt that was not opened from one is written on the built-in blank file, or on --rdt-template FILE (README).
 PORT: tcp:localhost:3470 (emulator) or /dev/ttyUSB0 (cable; writes need --allow-hardware + the owner's OK).
 """
@@ -72,7 +74,33 @@ def pager_cmd(args):
         cp.pager.rics = (cp.pager.rics if args.append else []) + rics
         changed = True
         print("%d RIC(s) read from %s" % (len(rics), args.import_csv))
-    iss = [i for i in V.validate(cp) if i.where.startswith("pager")]
+    for spec in args.add or []:                 # "RIC[,name[,functions[,alert]]]", same values as a RIC CSV row
+        rics = import_csv.read_rics("ric,name,functions,alert\n" + spec + "\n")
+        if len(rics) != 1:
+            raise import_csv.CsvError("--add %r: expected RIC[,name[,functions[,alert]]]" % spec)
+        cp.pager.rics.append(rics[0])
+        changed = True
+    for ric in args.remove or []:
+        n = len(cp.pager.rics)
+        cp.pager.rics = [r for r in cp.pager.rics if r.ric != ric]
+        if len(cp.pager.rics) == n:
+            print("RIC %d is not listed" % ric)
+            return 1
+        changed = True
+    for on, nums in ((True, args.channel_on or []), (False, args.channel_off or [])):
+        for n in nums:                          # 1-based channel number, as in the channel list
+            if not 1 <= n <= len(cp.channels):
+                print("no channel %d (1..%d)" % (n, len(cp.channels)))
+                return 1
+            c = cp.channels[n - 1]
+            if on and c.mode != "FM":
+                print("channel %d %s is %s: pager channels are FM" % (n, c.name, c.mode))
+                return 1
+            c.pager = on
+            cp.channels[n - 1] = C.normalize_channel(c)    # pager -> 25 kHz
+            changed = True
+    pch = {"ch %d" % (i + 1) for i, c in enumerate(cp.channels) if c.pager}
+    iss = [i for i in V.validate(cp) if i.where.startswith("pager") or " ".join(i.where.split(" ")[:2]) in pch]
     for i in iss:
         print(i)
     if changed:
@@ -155,6 +183,11 @@ def main(argv=None):
     a.add_argument("--append", action="store_true", help="add the imported RICs to the list instead of replacing it")
     a.add_argument("--export", metavar="RICS.csv", help="write the RIC list as CSV")
     a.add_argument("--clear", action="store_true", help="back to the defaults (show all, auto, no RICs)")
+    a.add_argument("--add", action="append", metavar="RIC[,NAME[,FUNCS[,ALERT]]]",
+                   help="add one RIC (FUNCS digits 0-3 or A-D, empty = all; ALERT 0 off, 1..5 tone, default 1)")
+    a.add_argument("--remove", action="append", type=int, metavar="RIC", help="remove a listed RIC")
+    a.add_argument("--channel-on", action="append", type=int, metavar="N", help="make FM channel N a pager channel")
+    a.add_argument("--channel-off", action="append", type=int, metavar="N", help="channel N back to a normal FM channel")
     for p in sub.choices.values():
         p.add_argument("--timeout", type=float, default=5.0)
         p.add_argument("--rdt-template", action="append", default=[], metavar="FILE",

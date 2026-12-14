@@ -61,7 +61,7 @@ def firmware_journal(data, edits):
     jb[q] = 0xEE
     q += 6
     for t, c, r, txt in edits:
-        tb = txt.encode()
+        tb = txt if isinstance(txt, bytes) else txt.encode()     # 0xE3: binary pager record
         jb[q:q + 6] = struct.pack("<BBHH", t, c, r, len(tb))
         jb[q + 6:q + 6 + len(tb)] = tb
         q += 6 + len(tb)
@@ -162,3 +162,33 @@ def test_theme_select_from_journal():
         cp.theme = None
         assert C.decode(firmware_journal(C.encode(cp, for_radio=True), [(0xE0, 11, 0, "1")])).theme is None
         assert C.decode(firmware_journal(C.encode(cp, for_radio=True), [(0xE0, 11, 0, "4")])).theme.select == "contrast"
+
+
+def pager_journal(model, bad_last=False):
+    """pager vector codeplug as the radio leaves it after Pager menu edits: a new section 19 record (0xE3) and the pager
+    option switched on / off on two channels (0xE2 col 1). Also tests/make_vectors.py pager_journal*.bin (JS side)."""
+    import make_vectors as MV
+    cp = MV.pager_cp(model)
+    rec = C._enc_pager(C.PagerSettings("listed", "normal", [C.PagerRic(555, "RADIO", 2, 4), C.PagerRic(9, "", 0, 0)]))
+    fm = next(i for i, c in enumerate(cp.channels) if c.name == "FM WIDE")
+    pg = next(i for i, c in enumerate(cp.channels) if c.pager)
+    edits = [(0xE2, 1, fm, "1"), (0xE2, 0, 0, "2"), (0xE3, 0, 0, rec), (0xE2, 1, pg, "0")]
+    if bad_last:                    # firmware: the last 0xE3 counts; unknown version -> section 19 (spare: 1024 B)
+        edits.append((0xE3, 0, 0, b"\2" + rec[1:]))
+    return cp, firmware_journal(C.encode(cp, for_radio=True), edits), fm, pg
+
+
+def test_pager_from_journal():
+    """Pager settings and the channel pager option edited in the radio come back on a CPS read and stay after the next
+    CPS write (folded into section 19 / CHEXT)"""
+    for model in ("D890UV", "D168UV"):
+        cp, data, fm, pg = pager_journal(model)
+        total, crc = struct.unpack_from("<II", data, 8)
+        assert zlib.crc32(data[16:total]) & 0xFFFFFFFF == crc
+        cp2 = C.decode(data)
+        assert cp2.pager == C.PagerSettings("listed", "normal", [C.PagerRic(555, "RADIO", 2, 4), C.PagerRic(9, "", 0, 0)])
+        assert cp2.channels[fm].pager and cp2.channels[fm].wide and not cp2.channels[pg].pager
+        assert cp2.channels[0].power == C.POWERS[2]
+        cp3 = C.decode(C.encode(cp2, for_radio=True))
+        assert cp3.pager == cp2.pager and [c.pager for c in cp3.channels] == [c.pager for c in cp2.channels]
+        assert C.decode(pager_journal(model, bad_last=True)[1]).pager == cp.pager

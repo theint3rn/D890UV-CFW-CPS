@@ -410,7 +410,7 @@ export function encodeStock(cp, forRadio = false) {
   return Uint8Array.from(b);
 }
 
-// radio edits journal (cps/stock.py): 0xE0 settings keys, 0xE2 channel power, 0xEE marker, 0xEF CRC fix
+// radio edits journal (cps/stock.py): 0xE0 settings keys, 0xE2 channel power / pager, 0xE3 pager record, 0xEE marker, 0xEF CRC fix
 export const STOCK_SPARE = 1024;
 function journalEdit(cp, tid, col, rowi, v) {
   if (!/^\d+$/.test(v)) return;
@@ -432,12 +432,15 @@ function journalEdit(cp, tid, col, rowi, v) {
     cp.settings.keys = keys;
   } else if (tid === 0xe2 && col === 0 && rowi < cp.channels.length && n < C.POWERS.length) {
     cp.channels[rowi].power = C.POWERS[n];
+  } else if (tid === 0xe2 && col === 1 && rowi < cp.channels.length && cp.channels[rowi].mode === "FM" && n <= 1) {
+    cp.channels[rowi].pager = n === 1;      // pager channel switched in the radio
+    if (n === 1) cp.channels[rowi].wide = true;
   }
 }
 
 export function decodeStock(data, cp) {
   use(C.modelOf(cp));
-  let p = 0;
+  let p = 0, jpager = null;
   const lists = {};
   cp.stock = cp.stock || {};
   while (p + 6 <= data.length) {
@@ -447,6 +450,7 @@ export function decodeStock(data, cp) {
     if (tid === 0 && col === 0 && rowi === 0 && ln === 0 && data.subarray(p).every((x) => x === 0)) break;
     const v = latin1(data.subarray(p + 6, p + 6 + ln));
     p += 6 + ln;
+    if (tid === 0xe3) { if (col === 0 && ln === C.PAGER_REC) jpager = data.slice(p - ln, p); continue; }   // pager record edited in the radio: the last one counts
     if (tid >= 0xe0 && tid < 0xf0) { journalEdit(cp, tid, col, rowi, v); continue; }
     if (tid >= 0xf0) {
       const t = Object.keys(OBJ_ID).find((k) => OBJ_ID[k] === tid);
@@ -462,6 +466,10 @@ export function decodeStock(data, cp) {
     else put(lists[t][rowi], col, v);
   }
   if (!Object.keys(cp.stock).length) delete cp.stock;
+  if (jpager) {                             // as cfwcp_journal_pager(): the last 0xE3 record, if its version is known; else section 19 stays
+    const pg = C.decPager(jpager);
+    if (pg) { if (C.pagerIsDefault(pg)) delete cp.pager; else cp.pager = pg; }
+  }
   return cp;
 }
 

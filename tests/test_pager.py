@@ -135,3 +135,34 @@ def test_cli(tmp_path):
     r = run()
     assert "RIC" in r.stdout and "pager channel 3 PAGER" in r.stdout
     assert run("--clear").returncode == 0 and C.load(f).pager == C.PagerSettings()
+
+
+def test_cli_edit(tmp_path):
+    f = str(tmp_path / "cp.json")
+    cp = _cp()
+    cp.pager = C.PagerSettings()
+    for c in cp.channels:
+        c.pager = False
+    C.save(cp, f)
+    run = lambda *a: subprocess.run([sys.executable, os.path.join(ROOT, "cfw_cps.py"), "pager", f] + list(a),
+                                    capture_output=True, text=True)
+    r = run("--add", "1234567,Fire,AC,3", "--add", "99")
+    assert r.returncode == 0, r.stdout + r.stderr
+    p = C.load(f).pager
+    assert [(x.ric, x.name, x.funcs, x.alert) for x in p.rics] == [(1234567, "Fire", 5, 3), (99, "", 15, 1)]
+    assert run("--remove", "99").returncode == 0 and [x.ric for x in C.load(f).pager.rics] == [1234567]
+    assert run("--remove", "99").returncode == 1                    # not listed
+    assert run("--add", "2097152").returncode == 1                  # out of range: validate error, not saved
+    assert len(C.load(f).pager.rics) == 1
+    fm = next(i for i, c in enumerate(cp.channels) if c.mode == "FM")
+    r = run("--channel-on", str(fm + 1))
+    assert r.returncode == 0, r.stdout + r.stderr
+    c = C.load(f).channels[fm]
+    assert c.pager and c.wide
+    if c.tx_hz:
+        assert "RX only" in r.stdout
+    nonfm = [i for i, c in enumerate(cp.channels) if c.mode != "FM"]
+    if nonfm:
+        assert run("--channel-on", str(nonfm[0] + 1)).returncode == 1
+    assert run("--channel-on", "9999").returncode == 1
+    assert run("--channel-off", str(fm + 1)).returncode == 0 and not C.load(f).channels[fm].pager

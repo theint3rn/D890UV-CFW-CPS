@@ -203,6 +203,14 @@ for (const nm of ["chirp", "sample", "m17", "pager"]) {
   const j17 = JSON.parse(readFileSync(join(VEC, "m17.json"), "utf8"));
   ok(exportCsv(C.fromDict(j17)) === readFileSync(join(VEC, "m17.csv"), "utf8"), "M17 CSV export (m17_voice) identical to Python");
 }
+// pager settings / pager option edited in the radio (journal 0xE3 / 0xE2 col 1 in section 10): decode == Python
+for (const nm of ["pager_journal", "pager_journal_d168", "pager_journal_bad"]) {
+  if (!existsSync(join(VEC, nm + ".bin"))) { skip(nm); continue; }
+  const dec = C.decode(new Uint8Array(readFileSync(join(VEC, nm + ".bin"))));
+  ok(deep(dec, JSON.parse(readFileSync(join(VEC, nm + ".decoded.json"), "utf8"))), `${nm}: radio edits journal decode == Python`);
+  if (nm !== "pager_journal_bad") ok(dec.pager && dec.pager.rics[0].ric === 555 && dec.pager.polarity === "normal", `${nm}: pager record from the journal`);
+}
+
 // POCSAG pager (section 19): channel CSV column, RIC CSV export / import, section layout, defaults -> no section
 {
   const jp = JSON.parse(readFileSync(join(VEC, "pager.json"), "utf8"));

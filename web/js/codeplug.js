@@ -534,6 +534,18 @@ function decChannel(b) {
 }
 
 /** Uint8Array -> codeplug dict (same as Python to_dict(decode(b))) */
+// section 19 record (also the radio edits journal 0xE3, stock.js) -> pager settings; null for another layout version
+// (the radio then uses its defaults). cps/codeplug.py _dec_pager
+export function decPager(r) {
+  if (r.length !== PAGER_REC || r[0] !== PAGER_VERSION) return null;
+  const q = dv(r), p = { show: PAGER_SHOW[r[1]] || "all", polarity: PAGER_POLARITY[r[2]] || "auto", rics: [] };
+  for (let k = 0; k < Math.min(r[3], PAGER_MAX_RICS); k++) {
+    const o = 8 + 20 * k;
+    p.rics.push({ ric: q.getUint32(o, true) & PAGER_RIC_MAX, name: cstr(r, o + 6, PAGER_NAME_LEN), funcs: r[o + 4] & 0xf, alert: r[o + 5] });
+  }
+  return p;
+}
+
 export function decode(b) {
   const { total } = checkHeader(b);
   const v = dv(b);
@@ -616,15 +628,8 @@ export function decode(b) {
     if (!m17IsDefault(m)) cp.m17 = m;
   }
   if (secs[SEC_PAGER] && secs[SEC_PAGER].length) {
-    const r = secs[SEC_PAGER][0];
-    if (r.length === PAGER_REC && r[0] === PAGER_VERSION) {       // another layout version: radio defaults
-      const q = dv(r), p = { show: PAGER_SHOW[r[1]] || "all", polarity: PAGER_POLARITY[r[2]] || "auto", rics: [] };
-      for (let k = 0; k < Math.min(r[3], PAGER_MAX_RICS); k++) {
-        const o = 8 + 20 * k;
-        p.rics.push({ ric: q.getUint32(o, true) & PAGER_RIC_MAX, name: cstr(r, o + 6, PAGER_NAME_LEN), funcs: r[o + 4] & 0xf, alert: r[o + 5] });
-      }
-      if (!pagerIsDefault(p)) cp.pager = p;
-    }
+    const p = decPager(secs[SEC_PAGER][0]);
+    if (p && !pagerIsDefault(p)) cp.pager = p;
   }
   useModel(cp);
   if (secs[SEC_STOCK] && STOCK) STOCK.decodeStock(secs[SEC_STOCK][0], cp);

@@ -190,7 +190,11 @@ writes settings changed in its radio menu there, so the CPS can read them back:
   of a cell wins, as for every entry), `0xE0` = cfw settings record (col 0..5 = key slot P1, P2, PF1, PF2, PF3, PF3 long,
   value = key function number; col 6 = encryption 0/1 -> flags b4; col 7 = SMS format 0 cfw / 1 M-SMS -> flags b5; col 10 = battery display 0 icon / 1 percent -> flags b6;
   col 11 = colour theme picked in the radio, 0 custom / 1 default / 2 dark / 3 light / 4 high contrast -> theme record `select`),
-  `0xE2` = cfw channel field (col 0 = TX power 0..3, row = channel index).
+  `0xE2` = cfw channel field (col 0 = TX power 0..3, col 1 = pager option 0/1 (FM channels; 1 also sets 25 kHz) ->
+  CHEXT flags b3; row = channel index), `0xE3` = pager settings edited in the radio (col 0, row 0, length 328: the whole
+  section 19 record, binary). For `0xE3` the last entry counts (`cfwcp_journal_pager()`); if its version byte is
+  unknown, section 19 stays. One `0xE3` entry takes 334 of the 1024 spare bytes, so the firmware replaces it rather
+  than appending another.
 * `0xEF`, length 4: four bytes chosen so that the CRC-32 of the whole blob still equals the CRC in the header (the
   header page is never rewritten). Readers skip `0xE0..0xEF` entries they do not apply.
 * The CPS decoder folds the edits into its model; the next write puts them in their normal places and leaves the
@@ -280,6 +284,17 @@ RIC list CSV (`cfw_cps.py pager FILE --import / --export`, web CPS Pager page): 
 `functions` = the function digits `0123` (letters `ABCD` and `all` also read; empty = all = 15, `-` = mask 0, which the
 radio also takes as all), `alert` 0..5 (`yes` / `on` / `true` = 1, `no` / `off` / `false` = 0; empty = 1). Extra columns
 are ignored. The firmware copies the record into `pager_cfg_t` (`app/pager.h`) at boot and after each codeplug write.
+
+Changing the layout: a new field gets a new version number. Bytes 0..3 keep their meaning in every version; new
+fields go into the reserved bytes (header 4..7, entry 18..19) or after the 16 entries (the record then grows). Readers
+(firmware `cfwcp_pager()`, CPS `_dec_pager` / `decPager`) keep reading every older version with defaults for the new
+fields; an unknown newer version = defaults. Settings the radio changes in its own menus go into the radio edits
+journal as a whole record of this layout (`0xE3`, see "Radio edits journal"), so a CPS read shows them; the next CPS
+write puts them back into section 19.
+
+Channel option (CHEXT flags b3, FM only): pager channel = RX only, 25 kHz (the CPS sets `wide`; the firmware also
+forces it), audio muted, squelch ignored. CLI `cfw_cps.py pager FILE --channel-on N / --channel-off N`, channel CSV
+column `pager`, web channel editor checkbox.
 
 ### Stock CPS data (section 10)
 

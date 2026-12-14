@@ -221,14 +221,29 @@ Test: `node web/test/theme_page_test.mjs` (headless Chromium over CDP, no npm pa
 ### POCSAG pager
 * **Per channel** (channel editor, FM): "Pager channel" = a channel that is only a pager: RX only, 25 kHz (the CPS sets
   it), audio muted. CHEXT flags b3, JSON `pager`, channel CSV column `pager` (1). A TX frequency on a pager channel is a
-  warning (never used; set TX 0). Pages are decoded on every wide FM channel with or without the option.
+  warning (never used; set TX 0), shown in the channel editor; while "Pager channel" is ticked the 25 kHz box is locked
+  on. The channel list shows `PAGER (RX only, 25k)`; the filter box finds them with `pager`. Pages are decoded on
+  every wide FM channel with or without the option.
 * **Global** (page **cfw Digital Modes > Pager (POCSAG)**): show all messages or only those to listed RICs, polarity
   (auto / normal only / inverted only), up to 16 RICs (RIC 0..2097151, name 12 characters, functions A-D = 0-3, none
   ticked = all, alert off or tone 1..5);
   add / edit / delete / move, RIC list CSV import / export (`ric,name,functions,alert`). Codeplug section 19
   (docs/CODEPLUG.md "Pager settings", fixed 328-byte record with a version byte), written only when not default.
 * CLI: `cfw_cps.py pager FILE` lists; `--show all|listed --polarity auto|normal|inverted --import rics.csv [--append]
-  --export rics.csv --clear` change it (validated, saved in place).
+  --export rics.csv --clear` change it; `--add "RIC[,NAME[,FUNCS[,ALERT]]]"` adds one RIC (same values as a CSV row,
+  repeatable), `--remove RIC`, `--channel-on N` / `--channel-off N` set the pager option of channel N (FM only; 25 kHz
+  is set). Validated (pager issues + warnings of pager channels); not saved when there is an error.
+* Radio menu edits (Pager > Settings, channel pager on / off) come back on a CPS read: radio edits journal `0xE3`
+  (whole section 19 record) and `0xE2` col 1 (docs/CODEPLUG.md), decoded the same way in Python and JS (vectors
+  `pager_journal*.bin`, `tests/test_journal.py`).
+* Every pager setting the firmware has (`cfw/app/pager.h` `pager_cfg_t`: show, polarity, 16 x {RIC, function mask,
+  alert 0..5, name}; channel pager flag) is editable in the web CPS and the CLI, for both models. The decoder
+  (`pocsag_rx`) has no settings: rate (512 / 1200 / 2400) and polarity are found from the signal.
+* Validation (Python = JS, same messages): RIC 0..2097151, at most 16 RICs, name up to 12 printable ASCII, functions
+  0..15, alert 0..5 (errors); duplicate RIC, RIC 0..7 with function A only (all-zero codeword, never received), "listed
+  only" with no RIC, TX frequency on a pager channel (warnings); pager option on a non-FM channel (error).
+* Screens: `screens/web_pager_d890uv.png`, `web_pager_d168uv.png` (Pager page), `web_pager_channel_d890uv.png`,
+  `web_pager_channel_d168uv.png` (channel editor with a pager channel).
 * Tests: vectors `pager`, `pager_d168`, `pager.csv`, `pager_rics*.csv` (Python = JS), `tests/test_pager.py` (record layout =
   firmware `cp_pager_t`, CSV, CLI), `node web/test/pager_page_test.mjs` (headless page test, both models), emulator round
   trips with section 19 (`make emu-test`, `make emu-test-d168`).

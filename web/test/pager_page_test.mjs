@@ -68,6 +68,14 @@ for (const model of ["D890UV", "D168UV"]) {
     document.querySelector("#chApply").click();
     const c0 = st.cp.channels[0];
     out.ch = { pager: c0.pager, wide: c0.wide, detail: document.querySelector("#chTable tbody tr").children[5].textContent };
+    f = document.querySelector("#chForm");
+    out.chUi = { wideLocked: f.elements.wide.disabled && f.elements.wide.checked, tx: c0.tx_hz, msg: document.querySelector("#chMsg").textContent };
+    f.elements.pager.checked = false; f.elements.pager.dispatchEvent(new Event("change"));
+    out.chUi.unlocked = !f.elements.wide.disabled;
+    f.elements.pager.checked = true; f.elements.pager.dispatchEvent(new Event("change"));
+    // validate(): duplicate RIC, all-zero codeword
+    out.vw = C.validate(Object.assign({}, st.cp, { pager: { show: "all", polarity: "auto", rics: [Object.assign(C.ricDefaults(), { ric: 3, funcs: 1 }), Object.assign(C.ricDefaults(), { ric: 3, funcs: 1 })] } }))
+      .filter((i) => i.where.startsWith("pager")).map((i) => i.msg);
     const cx = sec(C.encode(st.cp), 11);
     out.cx = cx ? [...cx.slice(0, 4)] : null;
     // pager page
@@ -123,6 +131,9 @@ for (const model of ["D890UV", "D168UV"]) {
   const o = r.result?.value || {};
   if (!r.result?.value) console.log(JSON.stringify(r).slice(0, 800));
   ok(o.ch && o.ch.pager === true && o.ch.wide === true && o.ch.detail.startsWith("PAGER"), `${model}: channel option pager -> 25 kHz, list shows PAGER`, JSON.stringify(o.ch));
+  ok(o.chUi && o.chUi.wideLocked && o.chUi.unlocked && (o.chUi.tx ? /warning: pager channel is RX only/.test(o.chUi.msg) : true),
+    `${model}: editor locks 25 kHz on a pager channel, shows the TX warning`, JSON.stringify(o.chUi));
+  ok((o.vw || []).some((m) => /listed twice/.test(m)) && (o.vw || []).some((m) => /all-zero codeword/.test(m)), `${model}: duplicate RIC + RIC 0..7 function A warnings`, JSON.stringify(o.vw));
   ok(o.cx && o.cx[0] === 0 && o.cx[3] === 8, `${model}: CHEXT flags b3`, JSON.stringify(o.cx));
   ok(o.top && o.top.show === "listed" && o.top.polarity === "inverted", `${model}: show / polarity stored`, JSON.stringify(o.top));
   ok((o.warnListed || []).some((t) => t.includes("no RIC is listed")), `${model}: warning: listed only without RICs`);
@@ -137,12 +148,17 @@ for (const model of ["D890UV", "D168UV"]) {
   ok(o.imported === 16 && o.importedCsv === true, `${model}: RIC CSV import (16, export identical)`, String(o.imported));
   ok(o.max === 16 && /at most 16/.test(o.maxMsg || ""), `${model}: 17th RIC refused`, o.maxMsg);
   ok(JSON.stringify(o.rec16) === "[1,1,2,16]", `${model}: section 19 header with 16 RICs`, JSON.stringify(o.rec16));
-  ok(o.issues && o.issues.length === 0 && o.txWarn === true, `${model}: no RIC issues; TX-on-pager-channel warning`, JSON.stringify(o.issues));
+  ok(o.issues && JSON.stringify(o.issues) === JSON.stringify(["RIC 0 function A (0) is the all-zero codeword: never received"]) && o.txWarn === true,
+    `${model}: only the RIC 0 / function A warning (vector edge case); TX-on-pager-channel warning`, JSON.stringify(o.issues));
   ok(o.cleared === true, `${model}: defaults -> no section 19`);
   ok(errors.length === 0, `${model}: no script errors`, errors.join(" | "));
   await sleep(300);
   const shot = await call("Page.captureScreenshot", { format: "png" }, sessionId);
   writeFileSync(join(shots, `web_pager_${model.toLowerCase()}.png`), Buffer.from(shot.result.data, "base64"));
+  await ev(`(() => { document.querySelector("button[data-page=channels]").click(); document.querySelector("#chTable tbody tr").click(); })()`);
+  await sleep(300);
+  const shot2 = await call("Page.captureScreenshot", { format: "png" }, sessionId);
+  writeFileSync(join(shots, `web_pager_channel_${model.toLowerCase()}.png`), Buffer.from(shot2.result.data, "base64"));
   await call("Target.closeTarget", { targetId });
 }
 await call("Browser.close");
